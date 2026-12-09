@@ -249,6 +249,7 @@ CREATE TABLE orders (
     ticket_no       int  NOT NULL,                       -- resets every day
     business_date   date NOT NULL DEFAULT current_date,
     order_type      order_type NOT NULL DEFAULT 'dine_in',
+    pack_leftovers  boolean NOT NULL DEFAULT false,  -- dine-in: also use takeaway packaging for leftovers
     status          order_status NOT NULL DEFAULT 'open',
     table_id        uuid,
     customer_name   text,
@@ -532,7 +533,7 @@ END $$;
 CREATE FUNCTION complete_order(p_order uuid, p_user uuid DEFAULT NULL)
 RETURNS void LANGUAGE plpgsql AS $$
 DECLARE o orders; r record; v_food numeric := 0; v_pack numeric := 0; v_sub numeric;
-        st order_type_settings; rs restaurants;
+        st order_type_settings; rs restaurants; v_pack_type order_type;
 BEGIN
     SELECT * INTO o FROM orders WHERE id = p_order FOR UPDATE;
     IF o.status <> 'open' THEN RAISE EXCEPTION 'Order is not open'; END IF;
@@ -554,21 +555,23 @@ BEGIN
         v_food := v_food + r.used * r.avg_unit_cost;
     END LOOP;
 
-    -- 2) takeaway / delivery packaging
-    IF o.order_type <> 'dine_in' THEN
+    -- 2) packaging: for takeaway/delivery, OR a dine-in that packs leftovers.
+    --    A dine-in that packs leftovers uses the TAKEAWAY packaging rules.
+    v_pack_type := CASE WHEN o.order_type = 'dine_in' THEN 'takeaway' ELSE o.order_type END;
+    IF o.order_type <> 'dine_in' OR o.pack_leftovers THEN
         FOR r IN
             SELECT stock_item_id, SUM(used) AS used, MAX(avg_unit_cost) AS avg_unit_cost FROM (
                 SELECT pr.stock_item_id, oi.qty * pr.qty AS used, si.avg_unit_cost
                   FROM order_items oi
                   JOIN packaging_rules_item pr ON pr.menu_item_id = oi.menu_item_id
-                                              AND pr.order_type   = o.order_type
+                                              AND pr.order_type   = v_pack_type
                   JOIN stock_items si ON si.id = pr.stock_item_id
                  WHERE oi.order_id = p_order
                 UNION ALL
                 SELECT po.stock_item_id, po.qty, si.avg_unit_cost
                   FROM packaging_rules_order po
                   JOIN stock_items si ON si.id = po.stock_item_id
-                 WHERE po.restaurant_id = o.restaurant_id AND po.order_type = o.order_type
+                 WHERE po.restaurant_id = o.restaurant_id AND po.order_type = v_pack_type
             ) x GROUP BY stock_item_id
         LOOP
             INSERT INTO stock_movements(restaurant_id, stock_item_id, movement, qty, unit_cost, order_id, created_by)
@@ -580,7 +583,9 @@ BEGIN
     -- 3) totals
     SELECT COALESCE(SUM(line_total),0) INTO v_sub FROM order_items WHERE order_id = p_order;
     SELECT * INTO st FROM order_type_settings
-     WHERE restaurant_id = o.restaurant_id AND order_type = o.order_type;
+     WHERE restaurant_id = o.restaurant_id
+       AND order_type = CASE WHEN o.order_type = 'dine_in' AND o.pack_leftovers
+                             THEN 'takeaway' ELSE o.order_type END;
 
     UPDATE orders SET
         subtotal       = v_sub,

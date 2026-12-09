@@ -24,6 +24,7 @@ const itemInput = z.object({
 
 const createSchema = z.object({
   order_type: orderType.optional(),
+  pack_leftovers: z.boolean().optional(),
   business_date: z.coerce.date().optional(),
   table_id: z.string().uuid().nullable().optional(),
   customer_name: z.string().max(160).nullable().optional(),
@@ -43,6 +44,7 @@ const updateSchema = z.object({
   waiter_id: z.string().uuid().nullable().optional(),
   discount: money.optional(),
   tip: money.optional(),
+  pack_leftovers: z.boolean().optional(),
 });
 
 const itemUpdate = z.object({

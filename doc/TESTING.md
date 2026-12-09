@@ -36,7 +36,11 @@ The demo restaurant "Carmel Kitchen (Demo)" starts with:
 Menu: **Cheeseburger** — dine-in price **250**, takeaway price **260**.
 Its recipe uses **1 patty + 1 bun + 20 g cheese (with 5% waste)** per burger.
 Restaurant settings: **VAT 15%**, **dine-in service charge 10%**,
-**takeaway fee 20**, **delivery fee 30**.
+**takeaway fee 20**. (A dine-in order that "packs leftovers to go" also uses the
+takeaway packaging and fee — see Scenario 6.)
+
+> The app offers two order types: **Dine-in** and **Takeaway**. (Delivery still
+> exists in the database but is intentionally not shown in the UI.)
 
 > ℹ️ **Important about recipes:** The *recipe editor* and *packaging-rule editor*
 > don't have screens yet (they're API-only for now). So **only the Cheeseburger
@@ -88,12 +92,18 @@ comes back.
 **Goal:** Sell 2 Cheeseburgers to a table, take cash, close the bill.
 
 **Steps:**
-1. Sidebar → **Orders** → **+ New order**.
-2. Order type = **Dine-in**. (Pick a table if you like.)
+1. Sidebar → **Orders**. At the top is a **Tables** strip: free tables are
+   **green (open)**, occupied ones are **red (hold)**. You can click a green
+   table to start its order, or a red one to reopen the order holding it.
+2. Click **+ New order**. Order type = **Dine-in**, pick a free table (occupied
+   tables are disabled in the list).
 3. Click **+** next to **Cheeseburger** twice (quantity becomes 2).
 4. Click **Create**. The order detail opens.
-5. In the payment row: method = **Cash**, amount = `625`, click **Add**.
+5. In the payment row: method = **Cash**, amount = `625` (pre-filled with the
+   balance), click **Add payment**.
 6. Click **Complete order**.
+   *(Note: **Complete is disabled until the order is fully paid** — the balance
+   must be covered first.)*
 
 ✅ **Expected** (the money math):
 - Subtotal = **ETB 500.00** (2 × 250)
@@ -152,22 +162,33 @@ rules (per-item box + per-order carry bag) deducting from stock.
 
 ---
 
-## Scenario 6 — Delivery sale
+## Scenario 6 — Dine-in with leftovers packed to go
 
-**Goal:** Sell as delivery and see the delivery fee.
+**Goal:** A customer dines in, then wants the leftovers boxed to take home. It
+stays a dine-in order (dine-in price + service charge) but also uses the
+takeaway packaging and fee.
 
 **Steps:**
-1. **Orders** → **+ New order** → type = **Delivery**, customer name + anything.
-2. Add 1 Cheeseburger → **Create** → **Complete order**.
+1. **Orders** → **+ New order** → type = **Dine-in**, pick a free table, add 1
+   Cheeseburger → **Create**. The order detail opens.
+2. On the order detail, tick **"Pack leftovers to go (adds takeaway box/bag +
+   fee on completion)"**. The total updates live.
 
-✅ **Expected:**
-- Extra fee = **ETB 30.00** (delivery fee)
-- VAT = **ETB 39.00**, **Total = ETB 329.00**
-- Patty/Bun/Cheese drop again by one burger's worth.
-- *(Packaging does not change — the demo only has takeaway packaging rules, not
-  delivery ones. That's expected.)*
+✅ **Expected on the open order:**
+- Subtotal = **ETB 250.00** (dine-in price, not the takeaway price)
+- Extra fee = **ETB 20.00** (takeaway fee now applies)
+- Service charge = **ETB 25.00** (10% — still a dine-in order)
+- VAT = **ETB 37.50**, **Total = ETB 332.50**
 
-**Proves:** Delivery order type and its fee.
+4. Click **Complete order**, then check **Stock**.
+
+✅ **Expected after completing:**
+- Packaging cost = **ETB 4.50** (1 box @3 + 1 bag @1.5)
+- **Burger Box −1** and **Carry Bag −1** in Stock
+- Patty/Bun/Cheese drop by one burger's worth.
+
+**Proves:** The "pack leftovers" flow — a dine-in order that also consumes
+takeaway packaging and carries the takeaway fee, without becoming a takeaway.
 
 ---
 

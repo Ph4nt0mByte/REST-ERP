@@ -153,6 +153,19 @@ input:focus, select:focus, textarea:focus { outline: 2px solid rgba(232,80,46,.2
 .auth-card .switch { text-align: center; margin-top: 16px; color: var(--text-muted); }
 .auth-card .switch a { color: var(--primary); font-weight: 600; cursor: pointer; }
 
+/* ---------- Table chips ---------- */
+.table-strip { display: flex; gap: 10px; flex-wrap: wrap; }
+.table-chip {
+  padding: 10px 16px; border-radius: 10px; border: 1px solid var(--border);
+  font-weight: 700; cursor: pointer; min-width: 84px; text-align: center;
+  display: flex; flex-direction: column; gap: 2px; align-items: center;
+}
+.table-chip small { font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+.table-chip.open { background: #dcfce7; color: #166534; border-color: #bbf7d0; }
+.table-chip.open:hover { background: #bbf7d0; }
+.table-chip.hold { background: #fee2e2; color: #991b1b; border-color: #fecaca; }
+.table-chip.hold:hover { background: #fecaca; }
+
 /* ---------- Modal ---------- */
 .modal-overlay { position: fixed; inset: 0; background: rgba(16,24,40,.5); display: flex; align-items: center; justify-content: center; padding: 20px; z-index: 50; }
 .modal { background: #fff; border-radius: 12px; padding: 24px; width: 100%; max-width: 520px; max-height: 90vh; overflow-y: auto; box-shadow: 0 20px 60px rgba(0,0,0,.3); }

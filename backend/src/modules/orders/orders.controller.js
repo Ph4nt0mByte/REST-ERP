@@ -2,21 +2,55 @@
 
 const ApiError = require('../../utils/ApiError');
 
-const HEAD = `id, ticket_no, business_date, order_type, status, table_id,
+const HEAD = `id, ticket_no, business_date, order_type, pack_leftovers, status, table_id,
   customer_name, customer_phone, delivery_address, waiter_id,
   subtotal, extra_fee, service_charge, discount, vat, total, tip,
   food_cost, packaging_cost, cancel_reason, created_by, created_at, completed_at`;
 
-// Keep an OPEN order's subtotal/total roughly in sync as items change.
-// Taxes and service charge are finalised by complete_order() in the DB.
+const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+
+// Keep an OPEN order's money fields fully in sync as items change, using the
+// SAME formula complete_order() applies in the database. This way the total a
+// cashier sees (and the payment they collect) already includes the order-type
+// fee, dine-in service charge and VAT — not just the line subtotal.
 async function recalc(c, orderId) {
-  await c.query(
-    `UPDATE orders o
-        SET subtotal = COALESCE((SELECT SUM(line_total) FROM order_items WHERE order_id = o.id), 0),
-            total    = COALESCE((SELECT SUM(line_total) FROM order_items WHERE order_id = o.id), 0)
-                       + o.extra_fee - o.discount
-      WHERE o.id = $1 AND o.status = 'open'`,
+  const head = await c.query(
+    'SELECT order_type, pack_leftovers, discount, status FROM orders WHERE id = $1',
     [orderId]
+  );
+  if (head.rows.length === 0 || head.rows[0].status !== 'open') return;
+  const { order_type, pack_leftovers, discount: discountRaw } = head.rows[0];
+  const discount = Number(discountRaw) || 0;
+  // A dine-in order that packs leftovers carries the takeaway fee.
+  const feeType = order_type === 'dine_in' && pack_leftovers ? 'takeaway' : order_type;
+
+  const subRes = await c.query(
+    'SELECT COALESCE(SUM(line_total), 0) AS s FROM order_items WHERE order_id = $1',
+    [orderId]
+  );
+  const subtotal = Number(subRes.rows[0].s);
+
+  const rest = await c.query(
+    "SELECT vat_percent, service_charge_percent FROM restaurants WHERE id = current_setting('app.restaurant_id')::uuid"
+  );
+  const vatPercent = Number(rest.rows[0]?.vat_percent || 0);
+  const svcPercent = Number(rest.rows[0]?.service_charge_percent || 0);
+
+  const ots = await c.query(
+    'SELECT extra_fee FROM order_type_settings WHERE order_type = $1',
+    [feeType]
+  );
+  const extraFee = ots.rows.length ? Number(ots.rows[0].extra_fee) : 0;
+
+  const serviceCharge = order_type === 'dine_in' ? round2((subtotal * svcPercent) / 100) : 0;
+  const vat = round2(((subtotal - discount) * vatPercent) / 100);
+  const total = round2(subtotal + extraFee + serviceCharge + vat - discount);
+
+  await c.query(
+    `UPDATE orders
+        SET subtotal = $2, extra_fee = $3, service_charge = $4, vat = $5, total = $6
+      WHERE id = $1 AND status = 'open'`,
+    [orderId, subtotal, extraFee, serviceCharge, vat, total]
   );
 }
 
@@ -96,16 +130,17 @@ async function create(req, res) {
   const data = await req.tenant(async (c) => {
     const head = await c.query(
       `INSERT INTO orders
-          (restaurant_id, ticket_no, business_date, order_type, table_id,
+          (restaurant_id, ticket_no, business_date, order_type, pack_leftovers, table_id,
            customer_name, customer_phone, delivery_address, waiter_id, discount, tip, created_by)
        VALUES (
           current_setting('app.restaurant_id')::uuid,
           next_ticket_no(current_setting('app.restaurant_id')::uuid, COALESCE($1, current_date)),
-          COALESCE($1, current_date), $2, $3, $4, $5, $6, $7, COALESCE($8,0), COALESCE($9,0), $10)
+          COALESCE($1, current_date), $2, COALESCE($3,false), $4, $5, $6, $7, $8, COALESCE($9,0), COALESCE($10,0), $11)
        RETURNING id`,
       [
         b.business_date ?? null,
         orderType,
+        b.pack_leftovers ?? null,
         b.table_id ?? null,
         b.customer_name ?? null,
         b.customer_phone ?? null,
@@ -133,6 +168,7 @@ async function update(req, res) {
     'waiter_id',
     'discount',
     'tip',
+    'pack_leftovers',
   ];
   const data = await req.tenant(async (c) => {
     await assertOpen(c, req.params.id);
@@ -234,6 +270,29 @@ async function removePayment(req, res) {
 /** Complete the order: deduct recipe + packaging stock, finalise totals. */
 async function complete(req, res) {
   const data = await req.tenant(async (c) => {
+    const ord = await c.query('SELECT total, status FROM orders WHERE id = $1 FOR UPDATE', [
+      req.params.id,
+    ]);
+    if (ord.rows.length === 0) throw ApiError.notFound('Order not found');
+    if (ord.rows[0].status !== 'open') throw ApiError.conflict('Order is not open');
+
+    const items = await c.query(
+      'SELECT COUNT(*)::int AS n FROM order_items WHERE order_id = $1',
+      [req.params.id]
+    );
+    if (items.rows[0].n === 0) throw ApiError.badRequest('Add at least one item before completing');
+
+    // Payment must cover the total before the order can be completed.
+    const pay = await c.query(
+      'SELECT COALESCE(SUM(amount), 0) AS s FROM order_payments WHERE order_id = $1',
+      [req.params.id]
+    );
+    const total = Number(ord.rows[0].total);
+    const paid = Number(pay.rows[0].s);
+    if (paid + 0.001 < total) {
+      throw ApiError.badRequest('Order must be fully paid before it can be completed');
+    }
+
     await c.query('SELECT complete_order($1, $2)', [req.params.id, req.user.id]);
     return fetchFull(c, req.params.id);
   });
