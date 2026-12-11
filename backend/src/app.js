@@ -34,6 +34,16 @@ app.use(
     credentials: true,
   })
 );
+
+// For webhook signature verification, we need the raw body.
+// GitHub webhook uses JSON, but we need to verify the signature before parsing.
+app.use('/api/webhook', express.json({ 
+  verify: (req, res, buf) => {
+    // Store raw body for signature verification
+    req.rawBody = buf.toString('utf8');
+  }
+}));
+
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: false }));
 

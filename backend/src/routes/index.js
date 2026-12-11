@@ -33,7 +33,12 @@ const dailyClosingRoutes = require('../modules/finance/dailyClosings.routes');
 const diningTableRoutes = require('../modules/tables/diningTables.routes');
 const reportRoutes = require('../modules/reports/reports.routes');
 
+const webhookRoutes = require('../modules/webhook/webhook.routes');
+
 const router = express.Router();
+
+// GitHub webhook endpoint (public, authenticated via signature verification).
+router.use('/webhook', webhookRoutes);
 
 // Public auth endpoints (signup / login) + /auth/me (auth inside the module).
 router.use('/auth', authRoutes);

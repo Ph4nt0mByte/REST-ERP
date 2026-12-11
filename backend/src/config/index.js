@@ -44,6 +44,10 @@ const config = {
   },
 
   bcryptRounds: int('BCRYPT_ROUNDS', 10),
+
+  github: {
+    webhookSecret: process.env.GITHUB_WEBHOOK_SECRET || '',
+  },
 };
 
 module.exports = config;
