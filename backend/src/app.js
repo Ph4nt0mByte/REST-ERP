@@ -14,6 +14,7 @@ const ApiError = require('./utils/ApiError');
 const app = express();
 
 app.disable('x-powered-by');
+app.set('trust proxy', 1);
 app.use(helmet());
 
 // CORS: allow the configured origins. In development also allow any
