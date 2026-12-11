@@ -28,6 +28,7 @@ export default function Stock() {
         ) : items.error ? (
           <Alert>{items.error}</Alert>
         ) : items.data?.length ? (
+          <div className="table-wrap">
           <table>
             <thead>
               <tr>
@@ -62,6 +63,7 @@ export default function Stock() {
               })}
             </tbody>
           </table>
+          </div>
         ) : (
           <Empty>No stock items yet.</Empty>
         )}

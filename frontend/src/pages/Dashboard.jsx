@@ -31,6 +31,7 @@ export default function Dashboard() {
           ) : lowStock.error ? (
             <Alert>{lowStock.error}</Alert>
           ) : lowStock.data?.length ? (
+            <div className="table-wrap">
             <table>
               <thead>
                 <tr>
@@ -51,6 +52,7 @@ export default function Dashboard() {
                 ))}
               </tbody>
             </table>
+            </div>
           ) : (
             <Empty>All items above their minimum. 🎉</Empty>
           )}
@@ -61,6 +63,7 @@ export default function Dashboard() {
           {recent.loading ? (
             <Spinner />
           ) : recent.data?.length ? (
+            <div className="table-wrap">
             <table>
               <thead>
                 <tr>
@@ -81,6 +84,7 @@ export default function Dashboard() {
                 ))}
               </tbody>
             </table>
+            </div>
           ) : (
             <Empty>No orders yet.</Empty>
           )}

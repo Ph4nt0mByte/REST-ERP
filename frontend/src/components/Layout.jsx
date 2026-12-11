@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 
@@ -12,9 +13,12 @@ const NAV = [
 
 export default function Layout() {
   const { user, restaurants, activeRestaurant, selectRestaurant, logout } = useAuth();
+  const [navOpen, setNavOpen] = useState(false);
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell${navOpen ? ' nav-open' : ''}`}>
+      <div className="sidebar-backdrop" onClick={() => setNavOpen(false)} />
+
       <aside className="sidebar">
         <div className="brand">
           <span className="dot" />
@@ -22,7 +26,7 @@ export default function Layout() {
         </div>
         <nav>
           {NAV.map((n) => (
-            <NavLink key={n.to} to={n.to} end={n.end}>
+            <NavLink key={n.to} to={n.to} end={n.end} onClick={() => setNavOpen(false)}>
               {n.label}
             </NavLink>
           ))}
@@ -40,10 +44,19 @@ export default function Layout() {
 
       <div className="main">
         <header className="topbar">
-          <h1>{activeRestaurant?.name || 'Restaurant'}</h1>
+          <div className="topbar-left">
+            <button
+              className="hamburger"
+              aria-label="Open menu"
+              onClick={() => setNavOpen((v) => !v)}
+            >
+              <span />
+            </button>
+            <h1>{activeRestaurant?.name || 'Restaurant'}</h1>
+          </div>
           {restaurants.length > 1 && (
             <select
-              style={{ width: 220 }}
+              className="rest-select"
               value={activeRestaurant?.id || ''}
               onChange={(e) => selectRestaurant(e.target.value)}
             >

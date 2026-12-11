@@ -49,6 +49,7 @@ export default function Reports() {
       <div className="card mt">
         <h3>Daily summary</h3>
         {summary.loading ? <Spinner /> : summary.error ? <Alert>{summary.error}</Alert> : summary.data?.length ? (
+          <div className="table-wrap">
           <table>
             <thead>
               <tr>
@@ -75,6 +76,7 @@ export default function Reports() {
               ))}
             </tbody>
           </table>
+          </div>
         ) : <Empty>No data in this range.</Empty>}
       </div>
 
@@ -82,6 +84,7 @@ export default function Reports() {
         <div className="card">
           <h3>Best sellers</h3>
           {itemSales.loading ? <Spinner /> : itemSales.data?.length ? (
+            <div className="table-wrap">
             <table>
               <thead><tr><th>Item</th><th className="num">Qty</th><th className="num">Revenue</th></tr></thead>
               <tbody>
@@ -94,12 +97,14 @@ export default function Reports() {
                 ))}
               </tbody>
             </table>
+            </div>
           ) : <Empty>No sales yet.</Empty>}
         </div>
 
         <div className="card">
           <h3>Food cost %</h3>
           {menuCost.loading ? <Spinner /> : menuCost.data?.length ? (
+            <div className="table-wrap">
             <table>
               <thead><tr><th>Item</th><th className="num">Recipe cost</th><th className="num">Food %</th></tr></thead>
               <tbody>
@@ -114,6 +119,7 @@ export default function Reports() {
                 ))}
               </tbody>
             </table>
+            </div>
           ) : <Empty>No recipes yet.</Empty>}
         </div>
       </div>

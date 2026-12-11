@@ -93,6 +93,7 @@ export default function Orders() {
         ) : orders.error ? (
           <Alert>{orders.error}</Alert>
         ) : orders.data?.length ? (
+          <div className="table-wrap">
           <table>
             <thead>
               <tr>
@@ -117,6 +118,7 @@ export default function Orders() {
               ))}
             </tbody>
           </table>
+          </div>
         ) : (
           <Empty>No orders for this day.</Empty>
         )}
@@ -307,10 +309,13 @@ function NewOrderModal({ onClose, onCreated, currency, tables, heldIds, initialT
 function OrderDetailModal({ id, onClose, onChanged, currency }) {
   const order = useFetch(`/orders/${id}`, [id]);
   const methods = useFetch('/payment-methods?is_active=true', []);
+  const menu = useFetch('/menu-items?is_available=true&limit=200', []);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   const [method, setMethod] = useState('');
   const [amount, setAmount] = useState('');
+  const [adding, setAdding] = useState(false);
+  const [search, setSearch] = useState('');
 
   const o = order.data;
   const isOpen = o?.status === 'open';
@@ -343,6 +348,13 @@ function OrderDetailModal({ id, onClose, onChanged, currency }) {
         ? http.del(`/orders/${id}/items/${item.id}`)
         : http.patch(`/orders/${id}/items/${item.id}`, { qty })
     );
+
+  const addMenuItem = (mi) =>
+    act(() => http.post(`/orders/${id}/items`, { menu_item_id: mi.id, qty: 1 }));
+
+  const filteredMenu = (menu.data || []).filter((mi) =>
+    mi.name.toLowerCase().includes(search.trim().toLowerCase())
+  );
 
   return (
     <Modal title={o ? `Order #${o.ticket_no}` : 'Order'} onClose={onClose}>
@@ -402,6 +414,49 @@ function OrderDetailModal({ id, onClose, onChanged, currency }) {
               ))}
             </tbody>
           </table>
+
+          {/* Add more items to an open order (e.g. a second round) */}
+          {isOpen && (
+            <div className="mt">
+              {adding ? (
+                <div className="card" style={{ background: 'var(--bg-subtle, #fafafa)', padding: 12 }}>
+                  <div className="flex between items-center" style={{ marginBottom: 8 }}>
+                    <strong>Add items</strong>
+                    <button className="btn sm" onClick={() => { setAdding(false); setSearch(''); }}>Done</button>
+                  </div>
+                  <input
+                    placeholder="Search menu…"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    style={{ marginBottom: 8 }}
+                  />
+                  <div style={{ maxHeight: 220, overflowY: 'auto', border: '1px solid var(--border)', borderRadius: 8 }}>
+                    {menu.loading ? (
+                      <Spinner />
+                    ) : filteredMenu.length ? (
+                      filteredMenu.map((mi) => (
+                        <div
+                          key={mi.id}
+                          className="flex between items-center"
+                          style={{ padding: '8px 10px', borderTop: '1px solid var(--border)' }}
+                        >
+                          <span>{mi.name}</span>
+                          <span className="flex items-center gap">
+                            <span className="muted">{money(priceForType(mi, o.order_type), currency)}</span>
+                            <button className="btn sm primary" disabled={busy} onClick={() => addMenuItem(mi)}>+</button>
+                          </span>
+                        </div>
+                      ))
+                    ) : (
+                      <div className="muted" style={{ padding: 12 }}>No matching items.</div>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <button className="btn" onClick={() => setAdding(true)}>+ Add items</button>
+              )}
+            </div>
+          )}
 
           {/* Totals */}
           <table style={{ marginTop: 10 }}>

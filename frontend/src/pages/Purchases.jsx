@@ -40,6 +40,7 @@ export default function Purchases() {
         {list.loading ? (
           <Spinner />
         ) : list.data?.length ? (
+          <div className="table-wrap">
           <table>
             <thead>
               <tr>
@@ -68,6 +69,7 @@ export default function Purchases() {
               ))}
             </tbody>
           </table>
+          </div>
         ) : (
           <Empty>No purchases yet.</Empty>
         )}
