@@ -198,7 +198,7 @@ takeaway packaging and carries the takeaway fee, without becoming a takeaway.
 
 **Steps:**
 1. **Stock** → on **Burger Bun** click **Adjust**.
-2. Type = **Opening balance (+)**, Quantity = `50`, Reason = `restock`, **Record**.
+2. What happened = **Opening balance (add)**, Quantity = `50`, Reason = `restock`, **Record**.
 
 ✅ **Expected:** Burger Bun "In stock" goes **up by 50**.
 
@@ -235,15 +235,16 @@ costing. (Unlike Scenario 7, a purchase also changes the item's average cost.)
 
 **Steps:**
 1. **Stock** → **Burger Bun** → **Adjust**.
-2. Type = **Waste**, Quantity = `-3` (negative removes), Reason = `stale`, **Record**.
+2. What happened = **Waste (remove)**, Quantity = `3`, Reason = `stale`, **Record**.
 
-✅ **Expected:** Burger Bun "In stock" **drops by 3**.
+✅ **Expected:** Burger Bun "In stock" **drops by 3**. (You type a plain positive
+amount; the chosen type decides whether it is added or removed.)
 
 **Proves:** Stock-out for waste, recorded as a separate ledger reason (so
 reports can tell waste apart from sales).
 
-*(The same screen also has "Return to supplier" — use a negative quantity there
-to send goods back.)*
+*(The same screen also has "Return to supplier (remove)" to send goods back, and
+"Return into stock (add)" for items put back into storage.)*
 
 ---
 
@@ -252,8 +253,8 @@ to send goods back.)*
 **Goal:** When an item falls to/below its minimum, it should be flagged.
 
 **Steps:**
-1. **Stock** → pick **Cheese** → **Adjust** → Type = **Waste**,
-   Quantity = a big negative like `-4` → **Record** (brings it near/below min 1).
+1. **Stock** → pick **Cheese** → **Adjust** → What happened = **Waste (remove)**,
+   Quantity = a big amount like `4` → **Record** (brings it near/below min 1).
 2. Go to the **Dashboard**.
 
 ✅ **Expected:** "Low stock alerts" card now lists **Cheese** in red with its
@@ -261,7 +262,7 @@ current vs. minimum quantity.
 
 **Proves:** The low-stock reporting view.
 
-> Tidy up afterwards: **Stock → Cheese → Adjust → Opening balance (+) `5`** to
+> Tidy up afterwards: **Stock → Cheese → Adjust → Return into stock (add) `5`** to
 > put it back.
 
 ---

@@ -14,20 +14,37 @@ const SELECT =
 // Movement types a user may record by hand. The others ('purchase', 'sale',
 // 'packaging', 'count_adjust', 'sale_reversal') are only ever written by the
 // database functions so the ledger stays trustworthy.
-const MANUAL_TYPES = ['opening', 'waste', 'manual_adjust', 'return_to_supplier'];
+//
+// Stock is storage, so by hand it only goes UP for an opening balance (initial
+// setup) or a return of items back into storage; it goes DOWN for waste or a
+// return to the supplier. Everyday additions come from purchases, not here.
+const ADD_TYPES = ['opening', 'return_to_stock'];
+const REMOVE_TYPES = ['waste', 'return_to_supplier'];
+// 'manual_adjust' stays accepted as an admin escape hatch (either direction),
+// but is no longer offered in the UI.
+const MANUAL_TYPES = [...ADD_TYPES, ...REMOVE_TYPES, 'manual_adjust'];
 
 const listQuery = pagination.extend({
   stock_item_id: z.string().uuid().optional(),
   movement: z.string().optional(),
 });
 
-const createSchema = z.object({
-  stock_item_id: z.string().uuid(),
-  movement: z.enum(MANUAL_TYPES),
-  qty: z.coerce.number().refine((n) => n !== 0, 'qty must not be zero'),
-  unit_cost: z.coerce.number().min(0).optional(),
-  reason: z.string().max(400).optional(),
-});
+const createSchema = z
+  .object({
+    stock_item_id: z.string().uuid(),
+    movement: z.enum(MANUAL_TYPES),
+    qty: z.coerce.number().refine((n) => n !== 0, 'qty must not be zero'),
+    unit_cost: z.coerce.number().min(0).optional(),
+    reason: z.string().max(400).optional(),
+  })
+  .refine((v) => !(ADD_TYPES.includes(v.movement) && v.qty < 0), {
+    message: 'This movement adds stock, so quantity must be positive',
+    path: ['qty'],
+  })
+  .refine((v) => !(REMOVE_TYPES.includes(v.movement) && v.qty > 0), {
+    message: 'This movement removes stock, so quantity must be negative',
+    path: ['qty'],
+  });
 
 // GET /  (ledger, newest first)
 router.get(

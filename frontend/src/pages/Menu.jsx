@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { forwardRef, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { useFetch } from '../hooks/useFetch';
 import { http } from '../lib/api';
 import { Spinner, Alert, Empty, Modal, Field } from '../components/ui';
@@ -54,14 +54,20 @@ export default function Menu() {
               {items.data.map((m) => {
                 const c = costOf(m.id);
                 const hasRecipe = c && Number(c.recipe_cost) > 0;
+                const missingRecipe = !!costs.data && !hasRecipe;
                 const pct = c?.food_cost_percent;
                 return (
                   <tr key={m.id}>
-                    <td>{m.name}</td>
+                    <td>
+                      {missingRecipe && <span className="dot-missing" title="No recipe set yet" />}
+                      {m.name}
+                    </td>
                     <td className="muted">{catName(m.category_id)}</td>
                     <td className="num">{money(m.price, currency)}</td>
                     <td className="num">
-                      {hasRecipe ? money(c.recipe_cost, currency) : <span className="muted">no recipe</span>}
+                      {hasRecipe
+                        ? money(c.recipe_cost, currency)
+                        : <span className="badge missing">No recipe</span>}
                     </td>
                     <td className="num" style={pctStyle(pct)}>
                       {pct != null ? `${num(pct, 1)}%` : '—'}
@@ -185,6 +191,18 @@ function ItemModal({ item, categories, currency, onCategoriesChanged, onClose, o
 
   const detailsValid = form.name.trim() && form.price !== '';
 
+  // The recipe step keeps a "draft" ingredient row that is only saved when the
+  // user presses "+ Add". First-time users often fill that row and press Done
+  // instead — so before leaving the step we flush any complete row, and stop
+  // (with a message) if the row was started but left incomplete.
+  const recipeRef = useRef(null);
+
+  async function leaveRecipe(after) {
+    const res = recipeRef.current ? await recipeRef.current.flush() : 'empty';
+    if (res === 'incomplete' || res === 'failed') return; // keep the modal open
+    after();
+  }
+
   return (
     <Modal
       title={isNew ? 'New menu item' : `Edit · ${item.name}`}
@@ -199,8 +217,8 @@ function ItemModal({ item, categories, currency, onCategoriesChanged, onClose, o
           </>
         ) : (
           <>
-            <button className="btn" onClick={() => setStep('details')}>← Back to details</button>
-            <button className="btn primary" onClick={onDone}>Done</button>
+            <button className="btn" onClick={() => leaveRecipe(() => setStep('details'))}>← Back to details</button>
+            <button className="btn primary" onClick={() => leaveRecipe(onDone)}>Done</button>
           </>
         )
       }
@@ -250,15 +268,21 @@ function ItemModal({ item, categories, currency, onCategoriesChanged, onClose, o
             )}
           </Field>
           <div className="inline">
-            <Field label="Price">
+            <Field label="Price (dine-in)">
               <input type="number" min="0" step="0.01" value={form.price}
                 onChange={(e) => setForm({ ...form, price: e.target.value })} />
             </Field>
-            <Field label="Takeaway price (optional)">
-              <input type="number" min="0" step="0.01" value={form.takeaway_price}
+            <Field label="Takeaway add-on (packaging)">
+              <input type="number" min="0" step="0.01" placeholder="0" value={form.takeaway_price}
                 onChange={(e) => setForm({ ...form, takeaway_price: e.target.value })} />
             </Field>
           </div>
+          <p className="muted" style={{ margin: '-6px 2px 12px', fontSize: 13 }}>
+            Charged on top of the price for takeaway/delivery (covers the box, bag, etc.).
+            {form.price !== '' && (
+              <> Takeaway sells for <strong>{money((Number(form.price) || 0) + (Number(form.takeaway_price) || 0), currency)}</strong>.</>
+            )}
+          </p>
           <label className="flex items-center gap" style={{ fontWeight: 600 }}>
             <input type="checkbox" style={{ width: 'auto' }} checked={form.is_available}
               onChange={(e) => setForm({ ...form, is_available: e.target.checked })} />
@@ -266,7 +290,7 @@ function ItemModal({ item, categories, currency, onCategoriesChanged, onClose, o
           </label>
         </>
       ) : (
-        <RecipeEditor menuItemId={savedId} price={Number(form.price) || 0} currency={currency} />
+        <RecipeEditor ref={recipeRef} menuItemId={savedId} price={Number(form.price) || 0} currency={currency} />
       )}
     </Modal>
   );
@@ -308,7 +332,7 @@ function Stepper({ step, savedId, onGo }) {
  * menu item is ordered. New ingredients can be created inline. The cost shown
  * is a CLOSE REFERENCE from the ingredient's average purchase cost.
  */
-function RecipeEditor({ menuItemId, price, currency }) {
+const RecipeEditor = forwardRef(function RecipeEditor({ menuItemId, price, currency }, ref) {
   const UNIT_CODES = ['g', 'kg', 'ml', 'l', 'pcs'];
 
   const lines = useFetch(`/recipes?menu_item_id=${menuItemId}`, [menuItemId]);
@@ -330,13 +354,10 @@ function RecipeEditor({ menuItemId, price, currency }) {
   // Ingredients & drinks can go in a recipe; packaging is handled separately.
   const ingredientChoices = useMemo(() => allStock.filter((s) => s.kind !== 'packaging'), [allStock]);
 
-  const [draft, setDraft] = useState({ stock_item_id: '', qty: '', unit_code: 'g' });
+  const [draft, setDraft] = useState({ stock_item_id: '', newName: '', qty: '', unit_code: 'g' });
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
-
-  // Inline "new ingredient" mini-form: null, or { name, unit_code }.
-  const [newIng, setNewIng] = useState(null);
-  const [ingBusy, setIngBusy] = useState(false);
+  const pkgRef = useRef(null);
 
   // Units a line may use: only those sharing the stock item's base unit, so the
   // amount always converts cleanly (grams↔kg, ml↔litre, pcs).
@@ -361,54 +382,99 @@ function RecipeEditor({ menuItemId, price, currency }) {
 
   function pickIngredient(val) {
     if (val === '__new__') {
-      setNewIng({ name: '', unit_code: 'g' });
+      setDraft({ ...draft, stock_item_id: '__new__', newName: '' });
       return;
     }
     const si = stockMap[val];
-    setDraft({ ...draft, stock_item_id: val, unit_code: si?.unit_code || 'g' });
+    setDraft({ ...draft, stock_item_id: val, newName: '', unit_code: si?.unit_code || draft.unit_code });
   }
 
-  async function createIngredient() {
-    const name = newIng.name.trim();
-    if (!name) return;
-    setError(null);
-    setIngBusy(true);
-    try {
-      const created = await http.post('/stock-items', {
-        name,
-        unit_code: newIng.unit_code,
-        kind: 'ingredient',
-      });
-      setExtraStock((prev) => [...prev, created]);
-      setDraft((d) => ({ ...d, stock_item_id: created.id, unit_code: created.unit_code }));
-      setNewIng(null);
-      stock.reload();
-    } catch (e) {
-      setError(e.friendlyMessage);
-    } finally {
-      setIngBusy(false);
-    }
-  }
+  const isNewIngredient = draft.stock_item_id === '__new__';
 
+  // One action: if the ingredient is new, create it in the store first, then
+  // attach the recipe line. First-time users never see a separate "create" step.
+  // Returns true when a line was saved, false otherwise (so callers like the
+  // "Done" button know whether it is safe to close).
   async function addLine() {
-    if (!draft.stock_item_id || draft.qty === '' || !draft.unit_code) return;
+    const name = draft.newName.trim();
+    if (isNewIngredient && !name) return false;
+    if (!draft.stock_item_id || draft.qty === '' || !draft.unit_code) return false;
     setError(null);
     setBusy(true);
     try {
+      let stockItemId = draft.stock_item_id;
+
+      if (isNewIngredient) {
+        // If an ingredient with this name already exists, reuse it instead of
+        // failing on the unique-name rule — first-time users often re-type a
+        // name that is already in the store.
+        const existing = allStock.find(
+          (s) => s.name.trim().toLowerCase() === name.toLowerCase()
+        );
+        if (existing) {
+          stockItemId = existing.id;
+        } else {
+          const created = await http.post('/stock-items', {
+            name,
+            unit_code: draft.unit_code,
+            kind: 'ingredient',
+          });
+          setExtraStock((prev) => [...prev, created]);
+          stockItemId = created.id;
+          stock.reload();
+        }
+      }
+
+      // Don't try to add the same ingredient twice (that would be rejected).
+      if ((lines.data || []).some((l) => l.stock_item_id === stockItemId)) {
+        setError('That ingredient is already in the recipe. Remove it first to change the amount.');
+        return false;
+      }
+
       await http.post('/recipes', {
         menu_item_id: menuItemId,
-        stock_item_id: draft.stock_item_id,
+        stock_item_id: stockItemId,
         qty: Number(draft.qty),
         unit_code: draft.unit_code,
       });
-      setDraft({ stock_item_id: '', qty: '', unit_code: 'g' });
+      setDraft({ stock_item_id: '', newName: '', qty: '', unit_code: 'g' });
       lines.reload();
+      return true;
     } catch (e) {
-      setError(e.friendlyMessage);
+      setError(e.friendlyMessage || 'Could not add the ingredient. Please try again.');
+      return false;
     } finally {
       setBusy(false);
     }
   }
+
+  // Called when the user leaves the step (Done / Back). If they filled the
+  // "add" row but never pressed "+ Add", save it now so their work isn't lost.
+  const draftStarted =
+    (isNewIngredient ? draft.newName.trim() !== '' : draft.stock_item_id !== '') ||
+    draft.qty !== '';
+  const draftComplete =
+    (isNewIngredient ? draft.newName.trim() !== '' : draft.stock_item_id !== '') &&
+    draft.qty !== '';
+
+  useImperativeHandle(ref, () => ({
+    async flush() {
+      // Save a half-finished food ingredient row first.
+      if (draftStarted) {
+        if (!draftComplete) {
+          setError('Finish this ingredient (pick/name it and type how much) or clear the boxes before leaving.');
+          return 'incomplete';
+        }
+        if (!(await addLine())) return 'failed';
+      }
+      // Then let the packaging section save its own pending row.
+      if (pkgRef.current) {
+        const res = await pkgRef.current.flush();
+        if (res === 'incomplete' || res === 'failed') return res;
+      }
+      return 'added';
+    },
+  }));
 
   async function removeLine(id) {
     setError(null);
@@ -426,120 +492,306 @@ function RecipeEditor({ menuItemId, price, currency }) {
 
   return (
     <>
-      <Alert>{error || stock.error || units.error}</Alert>
+      <Alert>{stock.error || units.error}</Alert>
+
+      <div className="section-title">🍽 Food ingredients</div>
+      <p className="muted" style={{ margin: '0 0 10px', fontSize: 13 }}>
+        What the dish is made of. Taken from your store every time it's ordered.
+      </p>
 
       {lines.loading ? (
         <Spinner />
       ) : lines.data?.length ? (
-        <table>
-          <thead>
-            <tr>
-              <th>Ingredient</th>
-              <th className="num">Amount</th>
-              <th className="num">Est. cost</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
+        <>
+          <div className="muted" style={{ fontWeight: 600, marginBottom: 8 }}>
+            In this dish ({lines.data.length})
+          </div>
+          <div className="ing-list">
             {lines.data.map((l) => {
               const si = stockMap[l.stock_item_id];
               const c = estLineCost(l);
               return (
-                <tr key={l.id}>
-                  <td>{si?.name || <span className="muted">unknown</span>}</td>
-                  <td className="num">{num(l.qty)} {l.unit_code}</td>
-                  <td className="num">{c != null ? money(c, currency) : '—'}</td>
-                  <td className="right">
-                    <button className="btn sm" onClick={() => removeLine(l.id)}>Remove</button>
-                  </td>
-                </tr>
+                <div key={l.id} className="ing-row">
+                  <div className="ing-info">
+                    <div className="ing-name">{si?.name || <span className="muted">Unknown ingredient</span>}</div>
+                    <div className="ing-amt">
+                      {num(l.qty)} {l.unit_code}
+                      {c != null && <span className="muted"> · about {money(c, currency)}</span>}
+                    </div>
+                  </div>
+                  <button className="btn sm" onClick={() => removeLine(l.id)}>Remove</button>
+                </div>
               );
             })}
-          </tbody>
-          <tfoot>
-            <tr>
-              <td colSpan={2} className="right" style={{ fontWeight: 600 }}>Estimated recipe cost</td>
-              <td className="num" style={{ fontWeight: 700 }}>{money(totalCost, currency)}</td>
-              <td></td>
-            </tr>
-            {foodPct != null && (
-              <tr>
-                <td colSpan={2} className="right muted">Food cost vs price ({money(price, currency)})</td>
-                <td className="num" style={pctStyle(foodPct)}>{num(foodPct, 1)}%</td>
-                <td></td>
-              </tr>
-            )}
-          </tfoot>
-        </table>
+          </div>
+          {totalCost > 0 && (
+            <div className="ing-summary muted">
+              Approx. recipe cost {money(totalCost, currency)}
+              {foodPct != null && <> · <span style={pctStyle(foodPct)}>{num(foodPct, 1)}% of price</span></>}
+            </div>
+          )}
+        </>
       ) : (
         <Empty>No ingredients yet — add the first one below.</Empty>
       )}
 
-      {/* Add-ingredient panel — the standard path for every new line */}
+      {/* Add-ingredient panel — one simple form for every line */}
       <div className="card" style={{ marginTop: 14, background: 'var(--bg-subtle, #fafafa)' }}>
-        <strong style={{ display: 'block', marginBottom: 10 }}>Add ingredient</strong>
+        <strong style={{ display: 'block', marginBottom: 2 }}>Add an ingredient</strong>
+        <p className="muted" style={{ margin: '0 0 12px', fontSize: 13 }}>
+          Pick an ingredient (or add a new one) and type how much one serving uses.
+        </p>
 
-        {newIng ? (
-          <div className="inline" style={{ alignItems: 'flex-end' }}>
-            <Field label="New ingredient name">
+        {error && <div className="alert error" style={{ marginBottom: 12 }}>{error}</div>}
+
+        <div className="inline" style={{ alignItems: 'flex-end' }}>
+          <Field label="Ingredient">
+            {isNewIngredient ? (
               <input
                 autoFocus
-                placeholder="e.g. Cheddar cheese"
-                value={newIng.name}
-                onChange={(e) => setNewIng({ ...newIng, name: e.target.value })}
-                onKeyDown={(e) => e.key === 'Enter' && createIngredient()}
+                placeholder="e.g. Onion"
+                value={draft.newName}
+                onChange={(e) => setDraft({ ...draft, newName: e.target.value })}
+                onKeyDown={(e) => e.key === 'Enter' && addLine()}
               />
-            </Field>
-            <Field label="Stored in">
-              <select value={newIng.unit_code} onChange={(e) => setNewIng({ ...newIng, unit_code: e.target.value })}>
-                {UNIT_CODES.map((u) => (
-                  <option key={u} value={u}>{u}</option>
+            ) : (
+              <select value={draft.stock_item_id} onChange={(e) => pickIngredient(e.target.value)}>
+                <option value="">Select…</option>
+                {ingredientChoices.map((s) => (
+                  <option key={s.id} value={s.id}>{s.name}</option>
                 ))}
+                <option value="__new__">➕ New ingredient…</option>
               </select>
-            </Field>
-            <button className="btn primary" disabled={ingBusy || !newIng.name.trim()} onClick={createIngredient}>
-              {ingBusy ? 'Creating…' : 'Create'}
-            </button>
-            <button className="btn" onClick={() => setNewIng(null)}>Cancel</button>
-          </div>
-        ) : (
-          <>
-            <div className="inline" style={{ alignItems: 'flex-end' }}>
-              <Field label="Ingredient">
-                <select value={draft.stock_item_id} onChange={(e) => pickIngredient(e.target.value)}>
-                  <option value="">Select…</option>
-                  {ingredientChoices.map((s) => (
-                    <option key={s.id} value={s.id}>{s.name}</option>
-                  ))}
-                  <option value="__new__">➕ Add new ingredient…</option>
-                </select>
-              </Field>
-              <Field label="Amount">
-                <input type="number" min="0" step="0.0001" style={{ width: 90 }} value={draft.qty}
-                  onChange={(e) => setDraft({ ...draft, qty: e.target.value })} />
-              </Field>
-              <Field label="Unit">
-                <select value={draft.unit_code} onChange={(e) => setDraft({ ...draft, unit_code: e.target.value })}>
-                  {draftUnits.map((u) => (
-                    <option key={u} value={u}>{u}</option>
-                  ))}
-                </select>
-              </Field>
-              <button
-                className="btn primary"
-                disabled={busy || !draft.stock_item_id || draft.qty === ''}
-                onClick={addLine}
-              >
-                {busy ? 'Adding…' : '+ Add'}
-              </button>
-            </div>
-            <p className="muted" style={{ margin: '10px 2px 0', fontSize: 13 }}>
-              Each ingredient added here is taken out of stock automatically whenever this item is ordered.
-              Costs are a close reference from each ingredient's average purchase price — not exact.
-            </p>
-          </>
+            )}
+          </Field>
+          <Field label="How much">
+            <input type="number" min="0" step="0.0001" style={{ width: 90 }} value={draft.qty}
+              onChange={(e) => setDraft({ ...draft, qty: e.target.value })} />
+          </Field>
+          <Field label="Unit">
+            <select value={draft.unit_code} onChange={(e) => setDraft({ ...draft, unit_code: e.target.value })}>
+              {draftUnits.map((u) => (
+                <option key={u} value={u}>{u}</option>
+              ))}
+            </select>
+          </Field>
+          <button
+            className="btn primary"
+            disabled={busy || !draft.stock_item_id || (isNewIngredient && !draft.newName.trim()) || draft.qty === ''}
+            onClick={addLine}
+          >
+            {busy ? 'Adding…' : '+ Add'}
+          </button>
+        </div>
+
+        {isNewIngredient && (
+          <button
+            type="button"
+            className="link-btn"
+            onClick={() => setDraft({ ...draft, stock_item_id: '', newName: '' })}
+          >
+            ← Pick from existing ingredients
+          </button>
+        )}
+
+        <p className="muted" style={{ margin: '12px 2px 0', fontSize: 12 }}>
+          New ingredients are saved to your store automatically. Each time this dish is ordered,
+          these amounts are taken out of stock. Costs shown are an estimate from recent purchase prices.
+        </p>
+      </div>
+
+      <div className="recipe-divider" />
+
+      <PackagingEditor ref={pkgRef} menuItemId={menuItemId} currency={currency} />
+    </>
+  );
+});
+
+/**
+ * Takeaway packaging / tools for one menu item — kept SEPARATE from the food
+ * ingredients above. These are the boxes, bags, cups, etc. used only when the
+ * dish is taken away or delivered (and when a dine-in order packs leftovers).
+ * They are drawn from the store (stock items of kind "packaging") when the
+ * order is packed, and show up as the order's packaging cost.
+ */
+const PackagingEditor = forwardRef(function PackagingEditor({ menuItemId, currency }, ref) {
+  const rules = useFetch(
+    `/packaging-rules/item?menu_item_id=${menuItemId}&order_type=takeaway`,
+    [menuItemId]
+  );
+  const stock = useFetch('/stock-items?limit=300&is_active=true', []);
+  const [extra, setExtra] = useState([]);
+  const [draft, setDraft] = useState({ stock_item_id: '', newName: '', qty: '1' });
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+
+  const allPackaging = useMemo(() => {
+    const seen = new Set();
+    return [...(stock.data || []).filter((s) => s.kind === 'packaging'), ...extra].filter(
+      (s) => !seen.has(s.id) && seen.add(s.id)
+    );
+  }, [stock.data, extra]);
+  const stockMap = useMemo(() => Object.fromEntries(allPackaging.map((s) => [s.id, s])), [allPackaging]);
+
+  const isNew = draft.stock_item_id === '__new__';
+
+  function pick(val) {
+    setDraft({ ...draft, stock_item_id: val, newName: '' });
+  }
+
+  // Returns true on success (so the "Done" flush knows whether it is safe).
+  async function addRule() {
+    const name = draft.newName.trim();
+    if (isNew && !name) return false;
+    if (!draft.stock_item_id || draft.qty === '' || Number(draft.qty) <= 0) return false;
+    setError(null);
+    setBusy(true);
+    try {
+      let stockItemId = draft.stock_item_id;
+      if (isNew) {
+        const existing = allPackaging.find((s) => s.name.trim().toLowerCase() === name.toLowerCase());
+        if (existing) {
+          stockItemId = existing.id;
+        } else {
+          const created = await http.post('/stock-items', {
+            name,
+            unit_code: 'pcs',
+            kind: 'packaging',
+          });
+          setExtra((prev) => [...prev, created]);
+          stockItemId = created.id;
+          stock.reload();
+        }
+      }
+      if ((rules.data || []).some((r) => r.stock_item_id === stockItemId)) {
+        setError('That tool is already listed. Remove it first to change the quantity.');
+        return false;
+      }
+      await http.post('/packaging-rules/item', {
+        menu_item_id: menuItemId,
+        order_type: 'takeaway',
+        stock_item_id: stockItemId,
+        qty: Number(draft.qty),
+      });
+      setDraft({ stock_item_id: '', newName: '', qty: '1' });
+      rules.reload();
+      return true;
+    } catch (e) {
+      setError(e.friendlyMessage || 'Could not add the packaging tool. Please try again.');
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removeRule(id) {
+    setError(null);
+    try {
+      await http.del(`/packaging-rules/item/${id}`);
+      rules.reload();
+    } catch (e) {
+      setError(e.friendlyMessage);
+    }
+  }
+
+  const draftStarted = isNew ? draft.newName.trim() !== '' : draft.stock_item_id !== '';
+  const draftComplete = draftStarted && draft.qty !== '' && Number(draft.qty) > 0;
+
+  useImperativeHandle(ref, () => ({
+    async flush() {
+      if (!draftStarted) return 'empty';
+      if (!draftComplete) {
+        setError('Finish this tool (pick/name it and set how many) or clear the boxes before leaving.');
+        return 'incomplete';
+      }
+      return (await addRule()) ? 'added' : 'failed';
+    },
+  }));
+
+  return (
+    <>
+      <div className="section-title">🥡 Takeaway packaging / tools</div>
+      <p className="muted" style={{ margin: '0 0 10px', fontSize: 13 }}>
+        Boxes, bags or cups used only for takeaway &amp; delivery (and dine-in leftovers).
+        Taken from your store when the order is packed.
+      </p>
+
+      {rules.loading || stock.loading ? (
+        <Spinner />
+      ) : rules.data?.length ? (
+        <div className="ing-list">
+          {rules.data.map((r) => {
+            const si = stockMap[r.stock_item_id];
+            const cost = si ? Number(si.avg_unit_cost) * Number(r.qty) : null;
+            return (
+              <div key={r.id} className="ing-row">
+                <div className="ing-info">
+                  <div className="ing-name">{si?.name || <span className="muted">Unknown tool</span>}</div>
+                  <div className="ing-amt">
+                    × {num(r.qty)}
+                    {cost != null && cost > 0 && <span className="muted"> · about {money(cost, currency)}</span>}
+                  </div>
+                </div>
+                <button className="btn sm" onClick={() => removeRule(r.id)}>Remove</button>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <Empty>No takeaway tools yet — this dish will still use any order-wide packaging (e.g. carry bag).</Empty>
+      )}
+
+      <div className="card" style={{ marginTop: 14, background: 'var(--bg-subtle, #fafafa)' }}>
+        <strong style={{ display: 'block', marginBottom: 2 }}>Add a takeaway tool</strong>
+        <p className="muted" style={{ margin: '0 0 12px', fontSize: 13 }}>
+          Pick a packaging item (or add a new one) and how many each takeaway serving needs.
+        </p>
+
+        {error && <div className="alert error" style={{ marginBottom: 12 }}>{error}</div>}
+
+        <div className="inline" style={{ alignItems: 'flex-end' }}>
+          <Field label="Packaging tool">
+            {isNew ? (
+              <input
+                autoFocus
+                placeholder="e.g. Juice cup"
+                value={draft.newName}
+                onChange={(e) => setDraft({ ...draft, newName: e.target.value })}
+                onKeyDown={(e) => e.key === 'Enter' && addRule()}
+              />
+            ) : (
+              <select value={draft.stock_item_id} onChange={(e) => pick(e.target.value)}>
+                <option value="">Select…</option>
+                {allPackaging.map((s) => (
+                  <option key={s.id} value={s.id}>{s.name}</option>
+                ))}
+                <option value="__new__">➕ New packaging tool…</option>
+              </select>
+            )}
+          </Field>
+          <Field label="How many">
+            <input type="number" min="1" step="1" style={{ width: 90 }} value={draft.qty}
+              onChange={(e) => setDraft({ ...draft, qty: e.target.value })} />
+          </Field>
+          <button
+            className="btn primary"
+            disabled={busy || !draft.stock_item_id || (isNew && !draft.newName.trim()) || draft.qty === ''}
+            onClick={addRule}
+          >
+            {busy ? 'Adding…' : '+ Add'}
+          </button>
+        </div>
+
+        {isNew && (
+          <button
+            type="button"
+            className="link-btn"
+            onClick={() => setDraft({ ...draft, stock_item_id: '', newName: '' })}
+          >
+            ← Pick from existing tools
+          </button>
         )}
       </div>
     </>
   );
-}
+});

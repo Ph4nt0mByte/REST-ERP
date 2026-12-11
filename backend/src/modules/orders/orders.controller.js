@@ -115,7 +115,7 @@ async function insertItems(c, orderId, orderType, items) {
       `INSERT INTO order_items (restaurant_id, order_id, menu_item_id, qty, unit_price, note)
        SELECT current_setting('app.restaurant_id')::uuid, $1, mi.id, $2,
               COALESCE($3, CASE WHEN $4 <> 'dine_in'
-                                THEN COALESCE(mi.takeaway_price, mi.price)
+                                THEN mi.price + COALESCE(mi.takeaway_price, 0)
                                 ELSE mi.price END),
               $5
          FROM menu_items mi WHERE mi.id = $6`,

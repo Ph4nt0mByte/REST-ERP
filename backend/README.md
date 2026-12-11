@@ -149,7 +149,7 @@ All routes below require **token + `X-Restaurant-Id`**.
 ### Stock
 - `GET/POST /api/stock-categories`, `GET/PATCH/DELETE …/:id`
 - `GET/POST /api/stock-items` (filters: `category_id`, `kind`, `is_active`), `GET/PATCH/DELETE …/:id`
-- `GET/POST /api/stock-movements` — append-only ledger. POST records manual `opening` / `waste` / `manual_adjust` / `return_to_supplier`. (`current_qty` is maintained by a DB trigger.)
+- `GET/POST /api/stock-movements` — append-only ledger. POST records a manual add (`opening`, `return_to_stock`) or removal (`waste`, `return_to_supplier`); the sign must match the direction. (`manual_adjust` is still accepted for admin corrections but is no longer offered in the UI.) (`current_qty` is maintained by a DB trigger.)
 - Stock counts:
   - `GET/POST /api/stock-counts`, `GET/DELETE …/:id`
   - `PUT /api/stock-counts/:id/lines` — submit counted quantities (system qty snapshotted automatically)

@@ -23,7 +23,7 @@ CREATE TYPE order_type      AS ENUM ('dine_in','takeaway','delivery');
 CREATE TYPE order_status    AS ENUM ('open','completed','cancelled');
 CREATE TYPE movement_type   AS ENUM ('opening','purchase','sale','packaging','waste',
                                      'count_adjust','manual_adjust','return_to_supplier',
-                                     'sale_reversal');
+                                     'return_to_stock','sale_reversal');
 CREATE TYPE item_kind       AS ENUM ('ingredient','packaging','drink','other');
 
 -- ---------------------------------------------------------------------
@@ -118,7 +118,7 @@ CREATE TABLE menu_items (
     category_id     uuid REFERENCES menu_categories(id) ON DELETE SET NULL,
     name            text NOT NULL,
     price           numeric(12,2) NOT NULL CHECK (price >= 0),
-    takeaway_price  numeric(12,2),                -- NULL = same as price
+    takeaway_price  numeric(12,2),                -- takeaway ADD-ON (packaging); takeaway sell = price + this. NULL/0 = no add-on
     is_available    boolean NOT NULL DEFAULT true,
     created_at      timestamptz NOT NULL DEFAULT now(),
     UNIQUE (restaurant_id, name),

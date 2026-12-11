@@ -156,7 +156,10 @@ function tableLabel(tables, id) {
 }
 
 function priceForType(mi, type) {
-  return type !== 'dine_in' && mi.takeaway_price != null ? mi.takeaway_price : mi.price;
+  // Takeaway/delivery sell price = dine-in price + the takeaway add-on (packaging).
+  const base = Number(mi.price) || 0;
+  if (type === 'dine_in') return base;
+  return base + (Number(mi.takeaway_price) || 0);
 }
 
 /* ------------------------------------------------------------------ */
@@ -316,6 +319,7 @@ function OrderDetailModal({ id, onClose, onChanged, currency }) {
   const [amount, setAmount] = useState('');
   const [adding, setAdding] = useState(false);
   const [search, setSearch] = useState('');
+  const [showBreak, setShowBreak] = useState(false);
 
   const o = order.data;
   const isOpen = o?.status === 'open';
@@ -323,6 +327,12 @@ function OrderDetailModal({ id, onClose, onChanged, currency }) {
   const total = o ? Number(o.total) : 0;
   const remaining = Math.max(0, total - paid);
   const fullyPaid = o ? paid + 0.001 >= total && total > 0 : false;
+  const hasBreakdown = o
+    ? Number(o.service_charge) > 0 ||
+      Number(o.vat) > 0 ||
+      Number(o.discount) > 0 ||
+      Number(o.extra_fee) > 0
+    : false;
 
   useEffect(() => {
     if (o) setAmount(remaining > 0 ? String(remaining) : '');
@@ -370,7 +380,7 @@ function OrderDetailModal({ id, onClose, onChanged, currency }) {
 
           {/* Dine-in: pack leftovers to go */}
           {isOpen && o.order_type === 'dine_in' && (
-            <label className="flex items-center gap" style={{ fontWeight: 600, marginBottom: 12 }}>
+            <label className="flex items-center gap" style={{ fontWeight: 600, marginBottom: 4, cursor: 'pointer' }}>
               <input
                 type="checkbox"
                 style={{ width: 'auto' }}
@@ -378,8 +388,13 @@ function OrderDetailModal({ id, onClose, onChanged, currency }) {
                 checked={o.pack_leftovers}
                 onChange={() => act(() => http.patch(`/orders/${id}`, { pack_leftovers: !o.pack_leftovers }))}
               />
-              Pack leftovers to go (adds takeaway box/bag + fee on completion)
+              Pack leftovers to go
             </label>
+          )}
+          {isOpen && o.order_type === 'dine_in' && (
+            <div className="muted" style={{ fontSize: 12, marginBottom: 12, marginLeft: 26 }}>
+              Adds a takeaway box/bag and a small fee when you finish the order.
+            </div>
           )}
           {o.order_type === 'dine_in' && o.pack_leftovers && !isOpen && (
             <div className="muted" style={{ marginBottom: 12 }}>Packed leftovers to go.</div>
@@ -458,26 +473,100 @@ function OrderDetailModal({ id, onClose, onChanged, currency }) {
             </div>
           )}
 
-          {/* Totals */}
-          <table style={{ marginTop: 10 }}>
-            <tbody>
-              <Row label="Subtotal" value={money(o.subtotal, currency)} />
-              {Number(o.extra_fee) > 0 && <Row label="Extra fee" value={money(o.extra_fee, currency)} />}
-              {Number(o.service_charge) > 0 && <Row label="Service charge" value={money(o.service_charge, currency)} />}
-              {Number(o.discount) > 0 && <Row label="Discount" value={`- ${money(o.discount, currency)}`} />}
-              {Number(o.vat) > 0 && <Row label="VAT" value={money(o.vat, currency)} />}
-              <Row label={<strong>Total</strong>} value={<strong>{money(o.total, currency)}</strong>} />
-              {paid > 0 && <Row label="Paid" value={money(paid, currency)} />}
-              {paid > 0 && <Row label="Balance" value={money(remaining, currency)} />}
-            </tbody>
-          </table>
+          {/* Summary — one clear Total, with optional details */}
+          <div className="order-summary">
+            <div className="os-total">
+              <span>Total</span>
+              <span>{money(o.total, currency)}</span>
+            </div>
+            {hasBreakdown && (
+              <>
+                <button type="button" className="link-btn" onClick={() => setShowBreak((v) => !v)}>
+                  {showBreak ? 'Hide details' : 'See how this adds up'}
+                </button>
+                {showBreak && (
+                  <div className="os-breakdown">
+                    <div className="os-row"><span>Items</span><span>{money(o.subtotal, currency)}</span></div>
+                    {Number(o.extra_fee) > 0 && <div className="os-row"><span>Extra fee</span><span>{money(o.extra_fee, currency)}</span></div>}
+                    {Number(o.service_charge) > 0 && <div className="os-row"><span>Service charge</span><span>{money(o.service_charge, currency)}</span></div>}
+                    {Number(o.discount) > 0 && <div className="os-row"><span>Discount</span><span>- {money(o.discount, currency)}</span></div>}
+                    {Number(o.vat) > 0 && <div className="os-row"><span>VAT (tax)</span><span>{money(o.vat, currency)}</span></div>}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
 
-          {/* Payments */}
-          {o.payments.length > 0 && (
-            <div className="mt">
-              <label>Payments</label>
+          {/* Payment — the cashier's main action while the order is open */}
+          {isOpen && o.items.length > 0 && (
+            <div className="pay-box">
+              {remaining > 0 ? (
+                <div className="pay-due">
+                  <span>Left to pay</span>
+                  <strong>{money(remaining, currency)}</strong>
+                </div>
+              ) : (
+                <div className="pay-paid">✓ Paid in full</div>
+              )}
+
+              {remaining > 0 && (
+                <>
+                  <div className="muted" style={{ margin: '14px 0 8px' }}>How did the customer pay?</div>
+                  <div className="method-chips">
+                    {methods.data?.map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        className={`method-chip${method === m.id ? ' active' : ''}`}
+                        onClick={() => setMethod(m.id)}
+                      >
+                        {m.name}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="inline" style={{ marginTop: 12 }}>
+                    <div style={{ flex: 1 }}>
+                      <label>Amount received</label>
+                      <input type="number" value={amount} onChange={(e) => setAmount(e.target.value)} />
+                    </div>
+                    <button
+                      className="btn primary"
+                      disabled={busy || !method || !amount}
+                      onClick={() =>
+                        act(async () => {
+                          await http.post(`/orders/${id}/payments`, {
+                            payment_method_id: method,
+                            amount: Number(amount),
+                          });
+                          setMethod('');
+                        })
+                      }
+                    >
+                      Save payment
+                    </button>
+                  </div>
+                </>
+              )}
+
+              {o.payments.length > 0 && (
+                <div className="paid-list">
+                  {o.payments.map((p) => (
+                    <div key={p.id} className="os-row">
+                      <span>{p.method}</span>
+                      <span>{money(p.amount, currency)}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* How a finished/cancelled order was paid */}
+          {!isOpen && o.payments.length > 0 && (
+            <div className="paid-list mt">
+              <div className="muted" style={{ marginBottom: 4 }}>Paid with</div>
               {o.payments.map((p) => (
-                <div key={p.id} className="flex between">
+                <div key={p.id} className="os-row">
                   <span>{p.method}</span>
                   <span>{money(p.amount, currency)}</span>
                 </div>
@@ -487,60 +576,29 @@ function OrderDetailModal({ id, onClose, onChanged, currency }) {
 
           {isOpen && (
             <>
-              <div className="inline mt">
-                <div style={{ flex: 2 }}>
-                  <label>Payment method</label>
-                  <select value={method} onChange={(e) => setMethod(e.target.value)}>
-                    <option value="">—</option>
-                    {methods.data?.map((m) => (
-                      <option key={m.id} value={m.id}>{m.name}</option>
-                    ))}
-                  </select>
-                </div>
-                <div style={{ flex: 1 }}>
-                  <label>Amount</label>
-                  <input type="number" value={amount} onChange={(e) => setAmount(e.target.value)} />
-                </div>
-                <button
-                  className="btn"
-                  disabled={busy || !method || !amount}
-                  onClick={() =>
-                    act(async () => {
-                      await http.post(`/orders/${id}/payments`, {
-                        payment_method_id: method,
-                        amount: Number(amount),
-                      });
-                      setMethod('');
-                    })
-                  }
-                >
-                  Add payment
-                </button>
-              </div>
-
               {!fullyPaid && o.items.length > 0 && (
-                <div className="muted mt">
-                  Record payment covering the total ({money(remaining, currency)} left) to complete.
+                <div className="muted mt" style={{ textAlign: 'center' }}>
+                  Take the full payment above, then press <strong>Finish order</strong>.
                 </div>
               )}
-
               <div className="btn-row mt">
                 <button
                   className="btn success"
+                  style={{ flex: 1 }}
                   disabled={busy || o.items.length === 0 || !fullyPaid}
                   onClick={() => act(() => http.post(`/orders/${id}/complete`))}
                 >
-                  Complete order
+                  ✓ Finish order
                 </button>
                 <button
                   className="btn danger"
                   disabled={busy}
                   onClick={() => {
-                    const reason = prompt('Reason for cancelling?');
+                    const reason = prompt('Why are you cancelling this order?');
                     if (reason) act(() => http.post(`/orders/${id}/cancel`, { reason }));
                   }}
                 >
-                  Cancel order
+                  Cancel
                 </button>
               </div>
             </>
@@ -560,11 +618,3 @@ function OrderDetailModal({ id, onClose, onChanged, currency }) {
   );
 }
 
-function Row({ label, value }) {
-  return (
-    <tr>
-      <td style={{ border: 'none' }}>{label}</td>
-      <td className="num" style={{ border: 'none' }}>{value}</td>
-    </tr>
-  );
-}
