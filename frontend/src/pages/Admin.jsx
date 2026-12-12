@@ -10,6 +10,7 @@ export default function Admin() {
   const stats = useFetch('/admin/stats', []);
   const restaurants = useFetch('/admin/restaurants', []);
   const [creating, setCreating] = useState(false);
+  const [pwFor, setPwFor] = useState(null); // restaurant whose owner password we're resetting
   const [error, setError] = useState(null);
 
   async function toggleActive(r) {
@@ -79,9 +80,16 @@ export default function Admin() {
                         : <span className="badge cancelled">disabled</span>}
                     </td>
                     <td className="right">
-                      <button className="btn sm" onClick={() => toggleActive(r)}>
-                        {r.is_active ? 'Disable' : 'Enable'}
-                      </button>
+                      <div className="btn-row" style={{ justifyContent: 'flex-end' }}>
+                        {r.owner_id && (
+                          <button className="btn sm" onClick={() => setPwFor(r)}>
+                            Reset password
+                          </button>
+                        )}
+                        <button className="btn sm" onClick={() => toggleActive(r)}>
+                          {r.is_active ? 'Disable' : 'Enable'}
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -99,7 +107,70 @@ export default function Admin() {
           onSaved={() => { setCreating(false); restaurants.reload(); stats.reload(); }}
         />
       )}
+
+      {pwFor && (
+        <ResetOwnerPasswordModal
+          restaurant={pwFor}
+          onClose={() => setPwFor(null)}
+          onSaved={() => setPwFor(null)}
+        />
+      )}
     </>
+  );
+}
+
+// Platform admin resets an owner's login password (e.g. the owner forgot it).
+function ResetOwnerPasswordModal({ restaurant, onClose, onSaved }) {
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
+
+  async function save() {
+    setError(null);
+    setBusy(true);
+    try {
+      await http.post(`/admin/users/${restaurant.owner_id}/reset-password`, { password });
+      setDone(true);
+      setTimeout(onSaved, 900);
+    } catch (e) {
+      setError(e.friendlyMessage);
+      setBusy(false);
+    }
+  }
+
+  const who = restaurant.owner_email || restaurant.owner_phone || restaurant.owner_name;
+
+  return (
+    <Modal
+      title={`Reset owner password — ${restaurant.name}`}
+      onClose={onClose}
+      footer={
+        <>
+          <button className="btn" onClick={onClose}>Cancel</button>
+          <button className="btn primary" disabled={busy || done || password.length < 6} onClick={save}>
+            {done ? 'Saved ✓' : busy ? 'Saving…' : 'Reset password'}
+          </button>
+        </>
+      }
+    >
+      <Alert>{error}</Alert>
+      <div className="muted" style={{ fontSize: 13, marginBottom: 10 }}>
+        Setting a new password for <strong>{restaurant.owner_name}</strong>
+        {who && who !== restaurant.owner_name ? <> ({who})</> : null}. Share it with them
+        so they can sign in, then have them change it.
+      </div>
+      <Field label="New password">
+        <input
+          type="password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          minLength={6}
+          autoFocus
+        />
+      </Field>
+      <div className="muted" style={{ fontSize: 12 }}>At least 6 characters.</div>
+    </Modal>
   );
 }
 

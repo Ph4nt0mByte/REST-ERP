@@ -21,13 +21,14 @@ async function listRestaurants(_req, res) {
   const { rows } = await db.query(
     `SELECT r.id, r.name, r.phone, r.address, r.currency, r.timezone,
             r.vat_percent, r.service_charge_percent, r.is_active, r.created_at,
+            o.id        AS owner_id,
             o.full_name AS owner_name,
             o.email     AS owner_email,
             o.phone     AS owner_phone,
             (SELECT count(*) FROM restaurant_users ru WHERE ru.restaurant_id = r.id) AS member_count
        FROM restaurants r
        LEFT JOIN LATERAL (
-            SELECT u.full_name, u.email, u.phone
+            SELECT u.id, u.full_name, u.email, u.phone
               FROM restaurant_users ru
               JOIN app_users u ON u.id = ru.user_id
              WHERE ru.restaurant_id = r.id AND ru.role = 'owner'
