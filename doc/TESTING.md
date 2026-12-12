@@ -214,9 +214,9 @@ movement; the on-hand quantity is kept by the database, not typed in directly).
 **Steps:**
 1. Sidebar → **Purchases** → **+ New purchase**.
 2. Line 1: item = **Beef Patty**, Qty = `50`, unit = `pcs`, unit price = `30`.
-3. (Optional) Click **+ Add line** for a second item.
-4. **Save draft**.
-5. In the list, the row shows **draft**. Click **Post to stock**.
+3. (Optional) Click **+ Add another item** for a second item.
+4. **Save for later**.
+5. In the list, the row shows **draft**. Click **Add to stock**.
 
 ✅ **Expected:**
 - Row status becomes **completed** and shows the total (50 × 30 = **ETB 1,500.00**).

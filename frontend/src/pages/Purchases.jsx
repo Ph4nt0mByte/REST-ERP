@@ -2,10 +2,9 @@ import { useMemo, useState } from 'react';
 import { useFetch } from '../hooks/useFetch';
 import { http } from '../lib/api';
 import { Spinner, Alert, Empty, Badge, Modal, Field } from '../components/ui';
-import { money, num, date } from '../lib/format';
+import PackagingUsageModal from '../components/PackagingUsageModal';
+import { money, date } from '../lib/format';
 import { useAuth } from '../context/AuthContext';
-
-const UNITS = ['kg', 'g', 'l', 'ml', 'pcs'];
 
 // Items are offered grouped by type so it is clear whether you are buying a
 // food ingredient or a box / tool.
@@ -17,6 +16,16 @@ const KIND_LABELS = {
   other: 'Tools / other',
 };
 
+// Friendly type labels when creating a brand-new item inside a purchase.
+const KIND_OPTIONS = [
+  { value: 'ingredient', label: 'Food ingredient' },
+  { value: 'packaging', label: 'Takeaway packaging / box' },
+  { value: 'drink', label: 'Drink' },
+  { value: 'other', label: 'Restaurant tool / other' },
+];
+
+const UNIT_FALLBACK = ['kg', 'g', 'l', 'ml', 'pcs'];
+
 export default function Purchases() {
   const { activeRestaurant } = useAuth();
   const currency = activeRestaurant?.currency || 'ETB';
@@ -24,6 +33,15 @@ export default function Purchases() {
   const [creating, setCreating] = useState(false);
   const [busyId, setBusyId] = useState(null);
   const [error, setError] = useState(null);
+  // New takeaway kits just created → ask which dishes use each one, in turn.
+  const [assignQueue, setAssignQueue] = useState([]);
+
+  function handleCreated(newPackaging) {
+    setCreating(false);
+    list.reload();
+    if (newPackaging?.length) setAssignQueue(newPackaging);
+  }
+  const nextAssign = () => setAssignQueue((q) => q.slice(1));
 
   async function post(id) {
     setError(null);
@@ -71,7 +89,7 @@ export default function Purchases() {
                   <td className="right">
                     {!p.is_posted && (
                       <button className="btn sm success" disabled={busyId === p.id} onClick={() => post(p.id)}>
-                        {busyId === p.id ? 'Posting…' : 'Post to stock'}
+                        {busyId === p.id ? 'Posting…' : 'Add to stock'}
                       </button>
                     )}
                   </td>
@@ -89,14 +107,24 @@ export default function Purchases() {
         <NewPurchaseModal
           currency={currency}
           onClose={() => setCreating(false)}
-          onCreated={() => { setCreating(false); list.reload(); }}
+          onCreated={handleCreated}
+        />
+      )}
+
+      {assignQueue.length > 0 && (
+        <PackagingUsageModal
+          key={assignQueue[0].id}
+          item={assignQueue[0]}
+          intro={`Which dishes use “${assignQueue[0].name}” for takeaway? You can change this later under Stock.`}
+          onClose={nextAssign}
+          onSaved={nextAssign}
         />
       )}
     </>
   );
 }
 
-const EMPTY_LINE = { stock_item_id: '', qty: '', unit_code: 'pcs', unit_price: '' };
+const EMPTY_LINE = { stock_item_id: '', newName: '', kind: 'ingredient', qty: '', unit_code: 'pcs', unit_price: '' };
 
 function NewPurchaseModal({ onClose, onCreated, currency }) {
   const stock = useFetch('/stock-items?limit=300&is_active=true', []);
@@ -123,48 +151,88 @@ function NewPurchaseModal({ onClose, onCreated, currency }) {
       .filter((g) => g.rows.length);
   }, [stock.data]);
 
-  // Only units that share the stock item's base unit — so posting always
-  // converts cleanly into the store's unit (e.g. kg item ← buy in g or kg).
-  function unitsFor(itemId) {
-    const si = stockMap[itemId];
+  const allUnits = useMemo(() => {
+    const codes = (units.data || []).map((u) => u.code);
+    return codes.length ? codes : UNIT_FALLBACK;
+  }, [units.data]);
+
+  // Units a line may use. A new item can use any unit (that becomes how it is
+  // stored); for an existing item, only units sharing its base unit so posting
+  // converts cleanly (e.g. a kg item ← buy in g or kg).
+  function unitsForLine(l) {
+    if (l.stock_item_id === '__new__') return allUnits;
+    const si = stockMap[l.stock_item_id];
     const base = si && unitMap[si.unit_code]?.base_code;
-    if (!base) return UNITS;
+    if (!base) return allUnits;
     return (units.data || []).filter((u) => u.base_code === base).map((u) => u.code);
   }
 
   function setLine(i, patch) {
     setLines((ls) => ls.map((l, idx) => (idx === i ? { ...l, ...patch } : l)));
   }
-  // Picking an item defaults the unit to how that item is stored.
-  function pickItem(i, itemId) {
-    const si = stockMap[itemId];
-    setLine(i, { stock_item_id: itemId, unit_code: si?.unit_code || 'pcs' });
+  // Picking an item defaults the unit to how that item is stored. Choosing
+  // "New item…" switches the line into create mode.
+  function pickItem(i, value) {
+    if (value === '__new__') {
+      setLine(i, { stock_item_id: '__new__', newName: '', kind: 'ingredient', unit_code: 'pcs' });
+      return;
+    }
+    const si = stockMap[value];
+    setLine(i, { stock_item_id: value, unit_code: si?.unit_code || 'pcs' });
   }
   const addLine = () => setLines((ls) => [...ls, { ...EMPTY_LINE }]);
   const removeLine = (i) => setLines((ls) => (ls.length === 1 ? ls : ls.filter((_, idx) => idx !== i)));
 
   const lineTotal = (l) => (Number(l.qty) || 0) * (Number(l.unit_price) || 0);
   const total = lines.reduce((s, l) => s + lineTotal(l), 0);
-  const valid =
-    lines.length > 0 &&
-    lines.every((l) => l.stock_item_id && Number(l.qty) > 0 && l.unit_price !== '' && Number(l.unit_price) >= 0);
+  const lineValid = (l) => {
+    const hasItem =
+      l.stock_item_id === '__new__' ? l.newName.trim() !== '' : l.stock_item_id !== '';
+    return hasItem && Number(l.qty) > 0 && l.unit_price !== '' && Number(l.unit_price) >= 0;
+  };
+  const valid = lines.length > 0 && lines.every(lineValid);
 
   async function save(thenPost) {
     setError(null);
     setBusy(true);
     try {
-      const created = await http.post('/purchases', {
-        supplier_id: head.supplier_id || null,
-        invoice_no: head.invoice_no || null,
-        lines: lines.map((l) => ({
-          stock_item_id: l.stock_item_id,
+      // Create any brand-new items first, reusing one by name if it already
+      // exists (a first-time user often types a name that is already there, or
+      // the same new name on two lines).
+      const createdByName = new Map();
+      const newPackaging = []; // brand-new takeaway kits → ask which dishes use them
+      const resolved = [];
+      for (const l of lines) {
+        let stockItemId = l.stock_item_id;
+        if (l.stock_item_id === '__new__') {
+          const name = l.newName.trim();
+          const key = name.toLowerCase();
+          const existing = (stock.data || []).find((s) => s.name.trim().toLowerCase() === key);
+          if (existing) stockItemId = existing.id;
+          else if (createdByName.has(key)) stockItemId = createdByName.get(key);
+          else {
+            const kind = l.kind || 'ingredient';
+            const made = await http.post('/stock-items', { name, unit_code: l.unit_code, kind });
+            stockItemId = made.id;
+            createdByName.set(key, made.id);
+            if (kind === 'packaging') newPackaging.push({ id: made.id, name: made.name });
+          }
+        }
+        resolved.push({
+          stock_item_id: stockItemId,
           qty: Number(l.qty),
           unit_code: l.unit_code,
           unit_price: Number(l.unit_price),
-        })),
+        });
+      }
+
+      const created = await http.post('/purchases', {
+        supplier_id: head.supplier_id || null,
+        invoice_no: head.invoice_no || null,
+        lines: resolved,
       });
       if (thenPost) await http.post(`/purchases/${created.id}/post`);
-      onCreated();
+      onCreated(newPackaging);
     } catch (e) {
       setError(e.friendlyMessage);
       setBusy(false);
@@ -179,10 +247,10 @@ function NewPurchaseModal({ onClose, onCreated, currency }) {
         <>
           <button className="btn" onClick={onClose}>Cancel</button>
           <button className="btn" disabled={busy || !valid} onClick={() => save(false)}>
-            {busy ? 'Saving…' : 'Save as draft'}
+            Save for later
           </button>
           <button className="btn primary" disabled={busy || !valid} onClick={() => save(true)}>
-            {busy ? 'Saving…' : `Add to store · ${money(total, currency)}`}
+            {busy ? 'Saving…' : `Add to stock · ${money(total, currency)}`}
           </button>
         </>
       }
@@ -190,8 +258,7 @@ function NewPurchaseModal({ onClose, onCreated, currency }) {
       <Alert>{error}</Alert>
 
       <p className="muted" style={{ marginTop: 0, fontSize: 13 }}>
-        Record what you bought. “Add to store” puts the quantities into stock and updates each
-        ingredient’s average cost. “Save as draft” keeps it for later without touching stock.
+        List what you bought, then <strong>Add to stock</strong> to update quantities and costs.
       </p>
 
       <div className="inline">
@@ -206,78 +273,128 @@ function NewPurchaseModal({ onClose, onCreated, currency }) {
         </Field>
       </div>
 
-      <label style={{ display: 'block', fontWeight: 600, margin: '6px 0 8px' }}>Items bought</label>
+      <label style={{ display: 'block', fontWeight: 600, margin: '6px 0 8px' }}>What did you buy?</label>
 
       {stock.loading ? (
         <Spinner />
-      ) : (stock.data || []).length === 0 ? (
-        <Alert kind="warn">No stock items yet. Add an ingredient under Stock or Menu first.</Alert>
       ) : (
-        lines.map((l, i) => {
-          const si = stockMap[l.stock_item_id];
-          return (
-            <div key={i} className="pline">
-              <div className="pline-head">
-                <select value={l.stock_item_id} onChange={(e) => pickItem(i, e.target.value)}>
-                  <option value="">Select item…</option>
-                  {itemGroups.map((g) => (
-                    <optgroup key={g.kind} label={g.label}>
-                      {g.rows.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.name} — {num(s.current_qty)} {s.unit_code} in stock
-                        </option>
-                      ))}
-                    </optgroup>
-                  ))}
-                </select>
-                <button
-                  className="btn sm"
-                  onClick={() => removeLine(i)}
-                  disabled={lines.length === 1}
-                  title="Remove line"
-                >
-                  ✕
-                </button>
-              </div>
-              <div className="inline" style={{ marginTop: 8 }}>
-                <Field label="Quantity">
-                  <input
-                    type="number" min="0" step="0.001" placeholder="0"
-                    value={l.qty}
-                    onChange={(e) => setLine(i, { qty: e.target.value })}
-                  />
-                </Field>
-                <Field label="Unit">
-                  <select value={l.unit_code} onChange={(e) => setLine(i, { unit_code: e.target.value })}>
-                    {unitsFor(l.stock_item_id).map((u) => <option key={u} value={u}>{u}</option>)}
-                  </select>
-                </Field>
-                <Field label={`Price / ${l.unit_code}`}>
-                  <input
-                    type="number" min="0" step="0.01" placeholder="0.00"
-                    value={l.unit_price}
-                    onChange={(e) => setLine(i, { unit_price: e.target.value })}
-                  />
-                </Field>
-                <div className="pline-total">
-                  <div className="muted" style={{ fontSize: 12 }}>Line total</div>
-                  <div style={{ fontWeight: 700 }}>{money(lineTotal(l), currency)}</div>
+        <>
+          {(stock.data || []).length === 0 && (
+            <Alert kind="warn">
+              No saved items yet — pick <strong>➕ New item…</strong> in the list below to create your first one as you buy it.
+            </Alert>
+          )}
+          {lines.map((l, i) => {
+            const isNew = l.stock_item_id === '__new__';
+            const si = stockMap[l.stock_item_id];
+            const differs = si && l.unit_code !== si.unit_code;
+            const lt = lineTotal(l);
+            return (
+              <div key={i} className="pline">
+                <div className="pline-top">
+                  <span className="pline-no">Item {i + 1}</span>
+                  <button
+                    className="pline-x"
+                    onClick={() => removeLine(i)}
+                    disabled={lines.length === 1}
+                    title="Remove item"
+                    aria-label="Remove item"
+                  >
+                    ✕
+                  </button>
                 </div>
-              </div>
-              {si && (
-                <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>
-                  Stored in {si.unit_code}. Buying in {l.unit_code} will be converted automatically.
-                </div>
-              )}
-            </div>
-          );
-        })
-      )}
 
-      <div className="flex between items-center" style={{ marginTop: 12 }}>
-        <button className="btn sm" onClick={addLine}>+ Add another item</button>
-        <div style={{ fontWeight: 700 }}>Total · {money(total, currency)}</div>
-      </div>
+                {isNew ? (
+                  <>
+                    <input
+                      autoFocus
+                      placeholder="New item name — e.g. Burger Box"
+                      value={l.newName}
+                      onChange={(e) => setLine(i, { newName: e.target.value })}
+                    />
+                    <div className="new-item-row">
+                      <div className="field" style={{ marginBottom: 0, flex: 1 }}>
+                        <label>Type</label>
+                        <select value={l.kind} onChange={(e) => setLine(i, { kind: e.target.value })}>
+                          {KIND_OPTIONS.map((k) => <option key={k.value} value={k.value}>{k.label}</option>)}
+                        </select>
+                      </div>
+                      <button
+                        type="button"
+                        className="link-btn"
+                        onClick={() => setLine(i, { stock_item_id: '', newName: '' })}
+                      >
+                        ← Choose existing item
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <div className="pick-row">
+                    <select value={l.stock_item_id} onChange={(e) => pickItem(i, e.target.value)}>
+                      <option value="">Select item…</option>
+                      {itemGroups.map((g) => (
+                        <optgroup key={g.kind} label={g.label}>
+                          {g.rows.map((s) => (
+                            <option key={s.id} value={s.id}>{s.name}</option>
+                          ))}
+                        </optgroup>
+                      ))}
+                    </select>
+                    <button type="button" className="btn" onClick={() => pickItem(i, '__new__')}>
+                      + New
+                    </button>
+                  </div>
+                )}
+
+                <div className="buy-fields">
+                  <Field label="Quantity">
+                    <input
+                      type="number" min="0" step="0.001" placeholder="0"
+                      value={l.qty}
+                      onChange={(e) => setLine(i, { qty: e.target.value })}
+                    />
+                  </Field>
+                  <Field label="Unit">
+                    <select value={l.unit_code} onChange={(e) => setLine(i, { unit_code: e.target.value })}>
+                      {unitsForLine(l).map((u) => <option key={u} value={u}>{u}</option>)}
+                    </select>
+                  </Field>
+                  <div className="field price-field">
+                    <label>Price / {l.unit_code}</label>
+                    <input
+                      type="number" min="0" step="0.01" placeholder="0.00"
+                      value={l.unit_price}
+                      onChange={(e) => setLine(i, { unit_price: e.target.value })}
+                    />
+                  </div>
+                </div>
+
+                {(lt > 0 || differs || isNew) && (
+                  <div className="buy-foot">
+                    <span className="muted">
+                      {isNew && l.kind === 'packaging'
+                        ? "New packaging — you'll choose which dishes use it next"
+                        : isNew
+                        ? 'New item — added to your stock list'
+                        : differs
+                        ? `Stored in ${si.unit_code} — converted automatically`
+                        : ' '}
+                    </span>
+                    {lt > 0 && <span className="lt">{money(lt, currency)}</span>}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+
+          <button className="add-line" onClick={addLine}>+ Add another item</button>
+
+          <div className="buy-total">
+            <span>Total</span>
+            <span className="bt-amt">{money(total, currency)}</span>
+          </div>
+        </>
+      )}
     </Modal>
   );
 }

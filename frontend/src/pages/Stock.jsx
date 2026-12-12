@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { useFetch } from '../hooks/useFetch';
 import { http } from '../lib/api';
 import { Spinner, Alert, Empty, Modal, Field } from '../components/ui';
+import PackagingUsageModal from '../components/PackagingUsageModal';
 import { money, num } from '../lib/format';
 import { useAuth } from '../context/AuthContext';
 
@@ -42,6 +43,7 @@ export default function Stock() {
   const items = useFetch('/stock-items?limit=300', []);
   const [editing, setEditing] = useState(null);
   const [moving, setMoving] = useState(null); // stock item to adjust
+  const [assigning, setAssigning] = useState(null); // packaging item to assign to dishes
 
   // Group items by kind, keeping the section order above.
   const groups = useMemo(() => {
@@ -100,6 +102,9 @@ export default function Stock() {
                         <td className="num">{money(i.avg_unit_cost, currency)}</td>
                         <td className="right">
                           <div className="btn-row" style={{ justifyContent: 'flex-end' }}>
+                            {g.kind === 'packaging' && (
+                              <button className="btn sm" onClick={() => setAssigning(i)}>Used by</button>
+                            )}
                             <button className="btn sm" onClick={() => setMoving(i)}>Adjust</button>
                             <button className="btn sm" onClick={() => setEditing(i)}>Edit</button>
                           </div>
@@ -121,6 +126,9 @@ export default function Stock() {
       )}
       {moving && (
         <MoveModal item={moving} onClose={() => setMoving(null)} onSaved={() => { setMoving(null); items.reload(); }} />
+      )}
+      {assigning && (
+        <PackagingUsageModal item={assigning} onClose={() => setAssigning(null)} onSaved={() => setAssigning(null)} />
       )}
     </>
   );
