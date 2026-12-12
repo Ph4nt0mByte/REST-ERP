@@ -7,21 +7,37 @@ const HEAD =
 const LINE = 'id, stock_item_id, qty, unit_code, unit_price, line_total';
 
 async function list(req, res) {
-  const where = ["restaurant_id = current_setting('app.restaurant_id')::uuid"];
+  const where = ["p.restaurant_id = current_setting('app.restaurant_id')::uuid"];
   const params = [];
   if (req.query.supplier_id) {
     params.push(req.query.supplier_id);
-    where.push(`supplier_id = $${params.length}`);
+    where.push(`p.supplier_id = $${params.length}`);
   }
   if (req.query.is_posted !== undefined) {
     params.push(req.query.is_posted);
-    where.push(`is_posted = $${params.length}`);
+    where.push(`p.is_posted = $${params.length}`);
   }
   params.push(req.query.limit ?? 100, req.query.offset ?? 0);
+  // Also return how much of each purchase is food (ingredients + drinks) vs
+  // non-food (packaging + tools) so the page can split them into tabs.
   const { rows } = await req.tenant((c) =>
     c.query(
-      `SELECT ${HEAD} FROM purchases WHERE ${where.join(' AND ')}
-        ORDER BY purchase_date DESC, created_at DESC
+      `SELECT ${HEAD.split(', ')
+        .map((col) => `p.${col}`)
+        .join(', ')},
+              COALESCE(f.food_total, 0)    AS food_total,
+              COALESCE(f.nonfood_total, 0) AS nonfood_total
+         FROM purchases p
+         LEFT JOIN (
+              SELECT pl.purchase_id,
+                     SUM(pl.line_total) FILTER (WHERE si.kind IN ('ingredient','drink'))   AS food_total,
+                     SUM(pl.line_total) FILTER (WHERE si.kind IN ('packaging','other'))    AS nonfood_total
+                FROM purchase_lines pl
+                JOIN stock_items si ON si.id = pl.stock_item_id
+               GROUP BY pl.purchase_id
+         ) f ON f.purchase_id = p.id
+        WHERE ${where.join(' AND ')}
+        ORDER BY p.purchase_date DESC, p.created_at DESC
         LIMIT $${params.length - 1} OFFSET $${params.length}`,
       params
     )
@@ -34,7 +50,7 @@ async function getOne(req, res) {
     const head = await c.query(`SELECT ${HEAD} FROM purchases WHERE id = $1`, [req.params.id]);
     if (head.rows.length === 0) throw ApiError.notFound('Purchase not found');
     const lines = await c.query(
-      `SELECT pl.${LINE.split(', ').join(', pl.')}, si.name AS stock_item_name
+      `SELECT pl.${LINE.split(', ').join(', pl.')}, si.name AS stock_item_name, si.kind AS stock_item_kind
          FROM purchase_lines pl
          JOIN stock_items si ON si.id = pl.stock_item_id
         WHERE pl.purchase_id = $1

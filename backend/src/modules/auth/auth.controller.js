@@ -5,7 +5,7 @@ const ApiError = require('../../utils/ApiError');
 const { hashPassword, verifyPassword } = require('../../utils/password');
 const { signToken } = require('../../utils/jwt');
 
-const PUBLIC_USER = 'id, full_name, phone, email, is_active, created_at';
+const PUBLIC_USER = 'id, full_name, phone, email, is_active, is_admin, created_at';
 
 async function restaurantsForUser(userId) {
   const { rows } = await db.query(
@@ -77,7 +77,7 @@ async function login(req, res) {
   const { identifier, password } = req.body;
 
   const { rows } = await db.query(
-    `SELECT id, full_name, phone, email, password_hash, is_active
+    `SELECT id, full_name, phone, email, password_hash, is_active, is_admin
        FROM app_users
       WHERE (email = $1 OR phone = $1)`,
     [identifier]

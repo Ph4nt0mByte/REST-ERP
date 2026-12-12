@@ -359,3 +359,27 @@ input:focus, select:focus, textarea:focus { outline: 2px solid rgba(232,80,46,.2
   .table-chip { flex: 1 1 calc(50% - 10px); min-width: 0; }
   .btn-row .btn { flex: 1 1 auto; }
 }
+
+/* ---- Dashboard / Purchases tabs + headline stats (added) ---- */
+.range-tabs { display: inline-flex; flex-wrap: wrap; gap: 4px; background: #eef0f2; border-radius: 10px; padding: 4px; margin-bottom: 16px; }
+.range-tab {
+  border: none; background: transparent; padding: 7px 14px; border-radius: 8px;
+  font-weight: 600; font-size: 13px; color: var(--text-muted); cursor: pointer; width: auto;
+}
+.range-tab:hover { color: var(--text, #111); }
+.range-tab.active { background: var(--surface); color: var(--primary); box-shadow: var(--shadow); }
+
+.stat.big { padding: 22px; }
+.stat.big .value { font-size: 32px; }
+.stat .sub { margin-top: 8px; font-size: 12px; }
+.stat.big.income { border-left: 4px solid var(--green); }
+.stat.big.cost { border-left: 4px solid var(--primary); }
+.stat .value.tone-good { color: var(--green); }
+.stat .value.tone-bad { color: var(--red); }
+
+/* Waitress name under a table chip */
+.table-chip { flex-direction: column; }
+.chip-waiter { font-weight: 600; font-size: 10px; text-transform: none; letter-spacing: 0; opacity: .85; }
+
+/* Admin link in the sidebar */
+.sidebar nav a.nav-admin { margin-top: 10px; border-top: 1px solid rgba(255,255,255,.12); border-radius: 0; padding-top: 14px; }

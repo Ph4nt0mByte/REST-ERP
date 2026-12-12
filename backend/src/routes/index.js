@@ -3,8 +3,10 @@
 const express = require('express');
 const authenticate = require('../middleware/auth');
 const tenant = require('../middleware/tenant');
+const requireAdmin = require('../middleware/requireAdmin');
 
 const authRoutes = require('../modules/auth/auth.routes');
+const adminRoutes = require('../modules/admin/admin.routes');
 const restaurantRoutes = require('../modules/restaurants/restaurants.routes');
 const unitRoutes = require('../modules/units/units.routes');
 
@@ -42,6 +44,10 @@ router.use('/webhook', webhookRoutes);
 
 // Public auth endpoints (signup / login) + /auth/me (auth inside the module).
 router.use('/auth', authRoutes);
+
+// Platform super-admin endpoints. Authenticated but NOT tenant-scoped — they
+// act across every restaurant, so they run requireAdmin instead of tenant.
+router.use('/admin', authenticate, requireAdmin, adminRoutes);
 
 // Everything below requires a valid token AND a restaurant context header.
 const secured = express.Router();

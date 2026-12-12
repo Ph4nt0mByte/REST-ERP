@@ -3,7 +3,7 @@ import { useFetch } from '../hooks/useFetch';
 import { http } from '../lib/api';
 import { Spinner, Alert, Empty, Badge, Modal, Field } from '../components/ui';
 import PackagingUsageModal from '../components/PackagingUsageModal';
-import { money, date } from '../lib/format';
+import { money, date, num } from '../lib/format';
 import { useAuth } from '../context/AuthContext';
 
 // Items are offered grouped by type so it is clear whether you are buying a
@@ -26,6 +26,15 @@ const KIND_OPTIONS = [
 
 const UNIT_FALLBACK = ['kg', 'g', 'l', 'ml', 'pcs'];
 
+// Food = ingredients + drinks; non-food = packaging + tools/other. A purchase
+// shows under a tab when it has any spend of that kind (a mixed invoice shows
+// in both).
+const TABS = [
+  { key: 'all', label: 'All' },
+  { key: 'food', label: 'Food items' },
+  { key: 'nonfood', label: 'Non-food items' },
+];
+
 export default function Purchases() {
   const { activeRestaurant } = useAuth();
   const currency = activeRestaurant?.currency || 'ETB';
@@ -33,6 +42,8 @@ export default function Purchases() {
   const [creating, setCreating] = useState(false);
   const [busyId, setBusyId] = useState(null);
   const [error, setError] = useState(null);
+  const [tab, setTab] = useState('all');
+  const [detailId, setDetailId] = useState(null);
   // New takeaway kits just created → ask which dishes use each one, in turn.
   const [assignQueue, setAssignQueue] = useState([]);
 
@@ -56,37 +67,61 @@ export default function Purchases() {
     }
   }
 
+  const rows = useMemo(() => {
+    const all = list.data || [];
+    if (tab === 'food') return all.filter((p) => Number(p.food_total) > 0);
+    if (tab === 'nonfood') return all.filter((p) => Number(p.nonfood_total) > 0);
+    return all;
+  }, [list.data, tab]);
+
   return (
     <>
       <div className="card">
-        <div className="flex between items-center" style={{ marginBottom: 16 }}>
+        <div className="flex between items-center" style={{ marginBottom: 12 }}>
           <h3 style={{ margin: 0 }}>Purchases</h3>
           <button className="btn primary" onClick={() => setCreating(true)}>+ New purchase</button>
         </div>
+
+        <div className="range-tabs" style={{ marginBottom: 12 }}>
+          {TABS.map((t) => (
+            <button
+              key={t.key}
+              className={`range-tab${tab === t.key ? ' active' : ''}`}
+              onClick={() => setTab(t.key)}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+
         <Alert>{error}</Alert>
 
         {list.loading ? (
           <Spinner />
-        ) : list.data?.length ? (
+        ) : rows.length ? (
           <div className="table-wrap">
           <table>
             <thead>
               <tr>
                 <th>Date</th>
                 <th>Invoice</th>
+                <th className="num">Food</th>
+                <th className="num">Non-food</th>
                 <th className="num">Total</th>
                 <th>Status</th>
                 <th></th>
               </tr>
             </thead>
             <tbody>
-              {list.data.map((p) => (
-                <tr key={p.id}>
+              {rows.map((p) => (
+                <tr key={p.id} style={{ cursor: 'pointer' }} onClick={() => setDetailId(p.id)}>
                   <td>{date(p.purchase_date)}</td>
                   <td className="muted">{p.invoice_no || '—'}</td>
+                  <td className="num">{Number(p.food_total) > 0 ? money(p.food_total, currency) : '—'}</td>
+                  <td className="num">{Number(p.nonfood_total) > 0 ? money(p.nonfood_total, currency) : '—'}</td>
                   <td className="num">{money(p.total, currency)}</td>
                   <td>{p.is_posted ? <Badge status="completed" /> : <span className="badge open">draft</span>}</td>
-                  <td className="right">
+                  <td className="right" onClick={(e) => e.stopPropagation()}>
                     {!p.is_posted && (
                       <button className="btn sm success" disabled={busyId === p.id} onClick={() => post(p.id)}>
                         {busyId === p.id ? 'Posting…' : 'Add to stock'}
@@ -99,9 +134,13 @@ export default function Purchases() {
           </table>
           </div>
         ) : (
-          <Empty>No purchases yet.</Empty>
+          <Empty>{tab === 'all' ? 'No purchases yet.' : `No ${tab === 'food' ? 'food' : 'non-food'} purchases yet.`}</Empty>
         )}
       </div>
+
+      {detailId && (
+        <PurchaseDetailModal id={detailId} currency={currency} onClose={() => setDetailId(null)} />
+      )}
 
       {creating && (
         <NewPurchaseModal
@@ -121,6 +160,63 @@ export default function Purchases() {
         />
       )}
     </>
+  );
+}
+
+// Read-only view of one purchase, with its lines split into Food and Non-food.
+function PurchaseDetailModal({ id, currency, onClose }) {
+  const purchase = useFetch(`/purchases/${id}`, [id]);
+  const p = purchase.data;
+  const lines = p?.lines || [];
+  const groups = [
+    { key: 'food', label: 'Food items', kinds: ['ingredient', 'drink'] },
+    { key: 'nonfood', label: 'Non-food items', kinds: ['packaging', 'other'] },
+  ]
+    .map((g) => ({ ...g, rows: lines.filter((l) => g.kinds.includes(l.stock_item_kind)) }))
+    .filter((g) => g.rows.length);
+
+  return (
+    <Modal title={p ? `Purchase · ${date(p.purchase_date)}` : 'Purchase'} onClose={onClose}>
+      {purchase.loading || !p ? (
+        <Spinner />
+      ) : (
+        <>
+          <div className="flex between items-center" style={{ marginBottom: 12 }}>
+            <span className="muted">{p.invoice_no ? `Invoice ${p.invoice_no}` : 'No invoice'}</span>
+            {p.is_posted ? <Badge status="completed" /> : <span className="badge open">draft</span>}
+          </div>
+          {groups.map((g) => (
+            <div key={g.key} style={{ marginBottom: 14 }}>
+              <div style={{ fontWeight: 600, marginBottom: 6 }}>{g.label}</div>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Item</th>
+                    <th className="num">Qty</th>
+                    <th className="num">Price</th>
+                    <th className="num">Total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {g.rows.map((l) => (
+                    <tr key={l.id}>
+                      <td>{l.stock_item_name}</td>
+                      <td className="num">{num(l.qty)} {l.unit_code}</td>
+                      <td className="num">{money(l.unit_price, currency)}</td>
+                      <td className="num">{money(l.line_total, currency)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ))}
+          <div className="buy-total">
+            <span>Total</span>
+            <span className="bt-amt">{money(p.total, currency)}</span>
+          </div>
+        </>
+      )}
+    </Modal>
   );
 }
 

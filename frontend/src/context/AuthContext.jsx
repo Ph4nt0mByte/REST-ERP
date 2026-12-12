@@ -86,6 +86,7 @@ export function AuthProvider({ children }) {
     role,
     loading,
     isAuthed: Boolean(user),
+    isAdmin: Boolean(user?.is_admin),
     login,
     signup,
     logout,

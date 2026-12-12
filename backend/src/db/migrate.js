@@ -53,6 +53,22 @@ async function main() {
     if (withRoles) {
       await runSqlFile(client, 'roles.sql');
     }
+
+    // Incremental migrations in migrations/ are each written to be idempotent
+    // (ADD COLUMN IF NOT EXISTS, CREATE OR REPLACE, guarded constraints), so we
+    // always apply them in filename order. This keeps `npm run migrate` (and the
+    // deploy script) enough to bring an existing database fully up to date.
+    const migrationsDir = path.join(__dirname, 'migrations');
+    if (fs.existsSync(migrationsDir)) {
+      const files = fs
+        .readdirSync(migrationsDir)
+        .filter((f) => f.endsWith('.sql'))
+        .sort();
+      for (const f of files) {
+        await runSqlFile(client, path.join('migrations', f));
+      }
+    }
+
     process.stdout.write('\nMigration complete.\n');
   } finally {
     await client.end();
