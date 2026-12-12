@@ -24,6 +24,7 @@ export default function Orders() {
   function refreshAll() {
     orders.reload();
     openOrders.reload();
+    tables.reload();
   }
 
   const staffMap = useMemo(
@@ -57,7 +58,7 @@ export default function Orders() {
           <div className="table-strip">
             {tables.data.map((t) => {
               const held = heldByTable.get(t.id);
-              const waiter = t.waiter_id ? staffMap[t.waiter_id] : null;
+              const waiter = held?.waiter_id ? staffMap[held.waiter_id] : null;
               return (
                 <button
                   key={t.id}
@@ -137,7 +138,6 @@ export default function Orders() {
       {creating && (
         <NewOrderModal
           currency={currency}
-          tables={tables.data || []}
           heldIds={new Set(heldByTable.keys())}
           initialTableId={newTableId}
           onClose={() => setCreating(false)}

@@ -4,25 +4,24 @@ import { http } from '../lib/api';
 import { Spinner, Alert, Empty, Modal, Field } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
 
-// Roles an owner can hand out as a login here. Owners/managers run the place;
-// cashiers run the till. Waitresses do NOT log in — they are staff records
-// (below) that get assigned to tables.
+// Roles an owner can hand out as a login here. For now a cashier has the same
+// access as the owner (we'll narrow it later). Waitresses do NOT log in — they
+// are staff records (below) you pick as the server when taking an order.
 const LOGIN_ROLES = [
   { value: 'cashier', label: 'Cashier' },
   { value: 'manager', label: 'Manager' },
 ];
 
-export default function Team() {
+export default function Users() {
   return (
     <>
       <Logins />
       <Waitresses />
-      <Tables />
     </>
   );
 }
 
-/* ----------------------------- Logins ----------------------------- */
+/* ------------------------------ Users ----------------------------- */
 function Logins() {
   const { user } = useAuth();
   const members = useFetch('/restaurant/members', []);
@@ -53,12 +52,12 @@ function Logins() {
     <div className="card">
       <div className="flex between items-center">
         <div>
-          <h3 style={{ margin: 0 }}>Logins &amp; access</h3>
+          <h3 style={{ margin: 0 }}>Users &amp; access</h3>
           <div className="muted" style={{ fontSize: 13, marginTop: 4 }}>
-            People who can sign in. Create a cashier so they can run the till.
+            People who can sign in. Create a cashier — for now they see everything, like you.
           </div>
         </div>
-        <button className="btn primary" onClick={() => setAdding(true)}>+ New login</button>
+        <button className="btn primary" onClick={() => setAdding(true)}>+ New user</button>
       </div>
 
       <Alert>{error}</Alert>
@@ -110,7 +109,7 @@ function Logins() {
           </table>
         </div>
       ) : (
-        <Empty>No logins yet.</Empty>
+        <Empty>No users yet.</Empty>
       )}
 
       {adding && (
@@ -147,13 +146,13 @@ function NewLoginModal({ onClose, onSaved }) {
 
   return (
     <Modal
-      title="New login"
+      title="New user"
       onClose={onClose}
       footer={
         <>
           <button className="btn" onClick={onClose}>Cancel</button>
           <button className="btn primary" disabled={busy || !valid} onClick={save}>
-            {busy ? 'Saving…' : 'Create login'}
+            {busy ? 'Saving…' : 'Create user'}
           </button>
         </>
       }
@@ -208,7 +207,8 @@ function Waitresses() {
         <div>
           <h3 style={{ margin: 0 }}>Waitresses &amp; staff</h3>
           <div className="muted" style={{ fontSize: 13, marginTop: 4 }}>
-            Register the people who serve tables. They don't log in — assign them to tables below.
+            Register the people who serve tables. They don't log in — pick them as the server
+            when you take an order.
           </div>
         </div>
         <button className="btn primary" onClick={() => setEditing({})}>+ New waitress</button>
@@ -306,113 +306,5 @@ function WaitressModal({ staff, onClose, onSaved }) {
         </Field>
       </div>
     </Modal>
-  );
-}
-
-/* ----------------------------- Tables ----------------------------- */
-function Tables() {
-  const tables = useFetch('/dining-tables', []);
-  const staff = useFetch('/staff?is_active=true&limit=200', []);
-  const [adding, setAdding] = useState(false);
-  const [newLabel, setNewLabel] = useState('');
-  const [error, setError] = useState(null);
-  const [busy, setBusy] = useState(false);
-
-  async function assign(tableId, waiterId) {
-    setError(null);
-    try {
-      await http.patch(`/dining-tables/${tableId}`, { waiter_id: waiterId || null });
-      tables.reload();
-    } catch (e) {
-      setError(e.friendlyMessage);
-    }
-  }
-  async function addTable() {
-    if (!newLabel.trim()) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await http.post('/dining-tables', { label: newLabel.trim() });
-      setNewLabel('');
-      setAdding(false);
-      tables.reload();
-    } catch (e) {
-      setError(e.friendlyMessage);
-    } finally {
-      setBusy(false);
-    }
-  }
-  async function removeTable(t) {
-    if (!confirm(`Delete table ${t.label}?`)) return;
-    setError(null);
-    try {
-      await http.del(`/dining-tables/${t.id}`);
-      tables.reload();
-    } catch (e) {
-      setError(e.friendlyMessage);
-    }
-  }
-
-  return (
-    <div className="card">
-      <div className="flex between items-center">
-        <div>
-          <h3 style={{ margin: 0 }}>Tables &amp; who serves them</h3>
-          <div className="muted" style={{ fontSize: 13, marginTop: 4 }}>
-            Assign a waitress to each table. New dine-in orders on that table are stamped with her name.
-          </div>
-        </div>
-        {!adding && <button className="btn primary" onClick={() => setAdding(true)}>+ New table</button>}
-      </div>
-
-      <Alert>{error}</Alert>
-
-      {adding && (
-        <div className="inline" style={{ marginTop: 12, alignItems: 'flex-end' }}>
-          <Field label="Table label">
-            <input autoFocus value={newLabel} placeholder="e.g. T1" onChange={(e) => setNewLabel(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && addTable()} />
-          </Field>
-          <button className="btn primary" disabled={busy || !newLabel.trim()} onClick={addTable}>Add</button>
-          <button className="btn" onClick={() => { setAdding(false); setNewLabel(''); }}>Cancel</button>
-        </div>
-      )}
-
-      {tables.loading ? (
-        <Spinner />
-      ) : tables.data?.length ? (
-        <div className="table-wrap" style={{ marginTop: 12 }}>
-          <table>
-            <thead>
-              <tr>
-                <th>Table</th>
-                <th>Assigned waitress</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {tables.data.map((t) => (
-                <tr key={t.id}>
-                  <td><strong>{t.label}</strong></td>
-                  <td>
-                    <select value={t.waiter_id || ''} onChange={(e) => assign(t.id, e.target.value)}>
-                      <option value="">— nobody —</option>
-                      {(staff.data || []).map((s) => (
-                        <option key={s.id} value={s.id}>{s.full_name}</option>
-                      ))}
-                    </select>
-                  </td>
-                  <td className="right">
-                    <button className="btn sm danger" onClick={() => removeTable(t)}>Delete</button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        <Empty>No tables yet.</Empty>
-      )}
-    </div>
   );
 }

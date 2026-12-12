@@ -5,18 +5,19 @@ import Layout, { AdminLayout } from './components/Layout';
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
 import Orders from './pages/Orders';
-import Cashier from './pages/Cashier';
 import History from './pages/History';
 import Menu from './pages/Menu';
 import Stock from './pages/Stock';
 import Purchases from './pages/Purchases';
 import Reports from './pages/Reports';
-import Team from './pages/Team';
+import Users from './pages/Users';
 import Admin from './pages/Admin';
+
+// For now a cashier has the same access as the owner — we'll narrow this later.
+const OWNER_LEVEL = ['owner', 'manager', 'cashier'];
 
 // Where a given role should land / be sent when it hits a page it can't see.
 function homeFor(role) {
-  if (role === 'cashier') return '/cashier';
   if (role === 'storekeeper') return '/stock';
   return '/';
 }
@@ -62,10 +63,9 @@ function RoleRoute({ allow, children }) {
   return children;
 }
 
-// The index route: cashiers/storekeepers get their own home, everyone else the dashboard.
+// The index route: storekeepers get their own home, everyone else the dashboard.
 function Home() {
   const { role } = useAuth();
-  if (role === 'cashier') return <Navigate to="/cashier" replace />;
   if (role === 'storekeeper') return <Navigate to="/stock" replace />;
   return <Dashboard />;
 }
@@ -83,14 +83,13 @@ export default function App() {
 
           <Route path="/" element={<Protected><Layout /></Protected>}>
             <Route index element={<Home />} />
-            <Route path="cashier" element={<RoleRoute allow={['owner', 'manager', 'cashier']}><Cashier /></RoleRoute>} />
-            <Route path="orders" element={<RoleRoute allow={['owner', 'manager', 'cashier']}><Orders /></RoleRoute>} />
-            <Route path="history" element={<RoleRoute allow={['owner', 'manager', 'cashier']}><History /></RoleRoute>} />
-            <Route path="menu" element={<RoleRoute allow={['owner', 'manager']}><Menu /></RoleRoute>} />
-            <Route path="stock" element={<RoleRoute allow={['owner', 'manager', 'storekeeper']}><Stock /></RoleRoute>} />
-            <Route path="purchases" element={<RoleRoute allow={['owner', 'manager', 'storekeeper']}><Purchases /></RoleRoute>} />
-            <Route path="reports" element={<RoleRoute allow={['owner', 'manager']}><Reports /></RoleRoute>} />
-            <Route path="staff" element={<RoleRoute allow={['owner', 'manager']}><Team /></RoleRoute>} />
+            <Route path="orders" element={<RoleRoute allow={OWNER_LEVEL}><Orders /></RoleRoute>} />
+            <Route path="history" element={<RoleRoute allow={OWNER_LEVEL}><History /></RoleRoute>} />
+            <Route path="menu" element={<RoleRoute allow={OWNER_LEVEL}><Menu /></RoleRoute>} />
+            <Route path="stock" element={<RoleRoute allow={[...OWNER_LEVEL, 'storekeeper']}><Stock /></RoleRoute>} />
+            <Route path="purchases" element={<RoleRoute allow={[...OWNER_LEVEL, 'storekeeper']}><Purchases /></RoleRoute>} />
+            <Route path="reports" element={<RoleRoute allow={OWNER_LEVEL}><Reports /></RoleRoute>} />
+            <Route path="users" element={<RoleRoute allow={OWNER_LEVEL}><Users /></RoleRoute>} />
           </Route>
 
           <Route path="*" element={<Navigate to="/" replace />} />

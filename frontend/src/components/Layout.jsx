@@ -2,19 +2,19 @@ import { useState } from 'react';
 import { NavLink, Outlet, Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 
-// Nav items, each with the roles allowed to see them. Owners/managers see
-// everything; a cashier sees the till, orders and history; a storekeeper sees
-// stock and purchases.
+// Nav items, each with the roles allowed to see them. For now a cashier has the
+// same access as the owner (we'll narrow it later); a storekeeper sees stock and
+// purchases only.
+const OWNER_LEVEL = ['owner', 'manager', 'cashier'];
 const NAV = [
-  { to: '/', label: 'Dashboard', end: true, roles: ['owner', 'manager'] },
-  { to: '/cashier', label: 'Cashier', roles: ['owner', 'manager', 'cashier'] },
-  { to: '/orders', label: 'Orders', roles: ['owner', 'manager', 'cashier'] },
-  { to: '/history', label: 'History', roles: ['owner', 'manager', 'cashier'] },
-  { to: '/menu', label: 'Menu', roles: ['owner', 'manager'] },
-  { to: '/stock', label: 'Stock', roles: ['owner', 'manager', 'storekeeper'] },
-  { to: '/purchases', label: 'Purchases', roles: ['owner', 'manager', 'storekeeper'] },
-  { to: '/reports', label: 'Reports', roles: ['owner', 'manager'] },
-  { to: '/staff', label: 'Team & access', roles: ['owner', 'manager'] },
+  { to: '/', label: 'Dashboard', end: true, roles: OWNER_LEVEL },
+  { to: '/orders', label: 'Orders', roles: OWNER_LEVEL },
+  { to: '/history', label: 'History', roles: OWNER_LEVEL },
+  { to: '/menu', label: 'Menu', roles: OWNER_LEVEL },
+  { to: '/stock', label: 'Stock', roles: [...OWNER_LEVEL, 'storekeeper'] },
+  { to: '/purchases', label: 'Purchases', roles: [...OWNER_LEVEL, 'storekeeper'] },
+  { to: '/reports', label: 'Reports', roles: OWNER_LEVEL },
+  { to: '/users', label: 'User management', roles: OWNER_LEVEL },
 ];
 
 export default function Layout() {

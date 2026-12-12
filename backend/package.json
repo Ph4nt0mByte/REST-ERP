@@ -10,6 +10,7 @@
     "migrate": "node src/db/migrate.js",
     "seed": "node src/db/seed.js",
     "seed:recipes": "node src/db/seed-recipes.js",
+    "seed:example": "node src/db/seed-example.js",
     "admin": "node src/db/make-admin.js"
   },
   "engines": {

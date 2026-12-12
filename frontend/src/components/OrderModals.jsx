@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useFetch } from '../hooks/useFetch';
 import { http } from '../lib/api';
 import { Spinner, Alert, Badge, Modal } from './ui';
@@ -16,12 +16,14 @@ export function priceForType(mi, type) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Create: pick type + (required, not-held) table, build the cart.     */
-/* A dine-in table carries an assigned waitress, pre-filled as server.  */
+/* Create: pick type + (required, not-held) table, pick the waitress    */
+/* serving this order, build the cart. A table can be added on the fly. */
 /* ------------------------------------------------------------------ */
-export function NewOrderModal({ onClose, onCreated, currency, tables, heldIds, initialTableId }) {
+export function NewOrderModal({ onClose, onCreated, currency, heldIds, initialTableId }) {
   const menu = useFetch('/menu-items?is_available=true&limit=200', []);
   const staff = useFetch('/staff?is_active=true&limit=200', []);
+  const tablesFetch = useFetch('/dining-tables', []);
+  const tables = tablesFetch.data || [];
   const [orderType, setOrderType] = useState('dine_in');
   const [tableId, setTableId] = useState(initialTableId || '');
   const [waiterId, setWaiterId] = useState('');
@@ -29,19 +31,24 @@ export function NewOrderModal({ onClose, onCreated, currency, tables, heldIds, i
   const [cart, setCart] = useState([]); // { menu_item_id, name, price, qty }
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [addingTable, setAddingTable] = useState(false);
+  const [newTableLabel, setNewTableLabel] = useState('');
 
-  const tableMap = useMemo(
-    () => Object.fromEntries((tables || []).map((t) => [t.id, t])),
-    [tables]
-  );
-
-  // Picking a dine-in table pre-fills its assigned waitress (server can change).
-  useEffect(() => {
-    if (orderType === 'dine_in' && tableId) {
-      const t = tableMap[tableId];
-      setWaiterId(t?.waiter_id || '');
+  // Add a table on the spot so a brand-new restaurant isn't stuck.
+  async function addTable() {
+    const label = newTableLabel.trim();
+    if (!label) return;
+    setError(null);
+    try {
+      const t = await http.post('/dining-tables', { label });
+      setNewTableLabel('');
+      setAddingTable(false);
+      await tablesFetch.reload();
+      setTableId(t.id);
+    } catch (e) {
+      setError(e.friendlyMessage);
     }
-  }, [tableId, orderType, tableMap]);
+  }
 
   function priceFor(mi) {
     return priceForType(mi, orderType);
@@ -113,14 +120,31 @@ export function NewOrderModal({ onClose, onCreated, currency, tables, heldIds, i
         {needsTable ? (
           <div style={{ flex: 1 }}>
             <label>Table *</label>
-            <select value={tableId} onChange={(e) => setTableId(e.target.value)} required>
-              <option value="">Select a table…</option>
-              {tables.map((t) => (
-                <option key={t.id} value={t.id} disabled={heldIds.has(t.id)}>
-                  {t.label}{heldIds.has(t.id) ? ' — occupied' : ''}
-                </option>
-              ))}
-            </select>
+            {addingTable ? (
+              <div className="flex items-center gap">
+                <input
+                  autoFocus
+                  placeholder="e.g. T1"
+                  value={newTableLabel}
+                  onChange={(e) => setNewTableLabel(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && addTable()}
+                />
+                <button type="button" className="btn sm primary" onClick={addTable} disabled={!newTableLabel.trim()}>Add</button>
+                <button type="button" className="btn sm" onClick={() => { setAddingTable(false); setNewTableLabel(''); }}>✕</button>
+              </div>
+            ) : (
+              <div className="flex items-center gap">
+                <select value={tableId} onChange={(e) => setTableId(e.target.value)} required style={{ flex: 1 }}>
+                  <option value="">Select a table…</option>
+                  {tables.map((t) => (
+                    <option key={t.id} value={t.id} disabled={heldIds.has(t.id)}>
+                      {t.label}{heldIds.has(t.id) ? ' — occupied' : ''}
+                    </option>
+                  ))}
+                </select>
+                <button type="button" className="btn sm" onClick={() => setAddingTable(true)}>+ New</button>
+              </div>
+            )}
           </div>
         ) : (
           <div style={{ flex: 1 }}>
@@ -133,9 +157,9 @@ export function NewOrderModal({ onClose, onCreated, currency, tables, heldIds, i
       {needsTable && (
         <div className="inline" style={{ marginBottom: 12 }}>
           <div style={{ flex: 1 }}>
-            <label>Served by</label>
+            <label>Served by (waitress)</label>
             <select value={waiterId} onChange={(e) => setWaiterId(e.target.value)}>
-              <option value="">— no waitress —</option>
+              <option value="">— choose a waitress —</option>
               {(staff.data || []).map((s) => (
                 <option key={s.id} value={s.id}>{s.full_name}</option>
               ))}
@@ -144,13 +168,12 @@ export function NewOrderModal({ onClose, onCreated, currency, tables, heldIds, i
         </div>
       )}
 
-      {needsTable && !tableId && (
+      {needsTable && !tableId && !addingTable && (
         <div className="muted" style={{ marginBottom: 8 }}>
-          A free table is required for dine-in orders (occupied tables are disabled).
+          {tables.length === 0
+            ? 'No tables yet — press “+ New” to add the table being taken.'
+            : 'Pick the table being taken (occupied tables are disabled), or add a new one.'}
         </div>
-      )}
-      {needsTable && tables.length === 0 && (
-        <Alert kind="error">No tables exist yet. Add one under Team &amp; access first.</Alert>
       )}
 
       <label>Menu</label>
