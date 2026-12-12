@@ -47,6 +47,15 @@ router.patch(
   validate({ params: z.object({ userId: z.string().uuid() }), body: roleSchema }),
   asyncHandler(ctrl.updateMemberRole)
 );
+router.post(
+  '/members/:userId/reset-password',
+  authorize('owner', 'manager'),
+  validate({
+    params: z.object({ userId: z.string().uuid() }),
+    body: z.object({ password: z.string().min(6).max(200) }),
+  }),
+  asyncHandler(ctrl.resetMemberPassword)
+);
 router.delete(
   '/members/:userId',
   authorize('owner', 'manager'),

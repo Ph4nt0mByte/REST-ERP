@@ -37,4 +37,15 @@ router.post('/signup', validate({ body: signupSchema }), asyncHandler(ctrl.signu
 router.post('/login', validate({ body: loginSchema }), asyncHandler(ctrl.login));
 router.get('/me', authenticate, asyncHandler(ctrl.me));
 
+const changePasswordSchema = z.object({
+  current_password: z.string().min(1),
+  new_password: z.string().min(6).max(200),
+});
+router.post(
+  '/change-password',
+  authenticate,
+  validate({ body: changePasswordSchema }),
+  asyncHandler(ctrl.changePassword)
+);
+
 module.exports = router;

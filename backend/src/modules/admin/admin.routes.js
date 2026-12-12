@@ -39,5 +39,13 @@ router.patch(
   validate({ params: idParam, body: z.object({ is_active: z.boolean() }) }),
   asyncHandler(ctrl.setActive)
 );
+router.post(
+  '/users/:userId/reset-password',
+  validate({
+    params: z.object({ userId: z.string().uuid() }),
+    body: z.object({ password: z.string().min(6).max(200) }),
+  }),
+  asyncHandler(ctrl.resetUserPassword)
+);
 
 module.exports = router;

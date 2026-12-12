@@ -103,4 +103,28 @@ async function me(req, res) {
   res.json({ user: rows[0], restaurants });
 }
 
-module.exports = { signup, login, me };
+/**
+ * Change the signed-in user's own password. Requires the current password so a
+ * stolen/forgotten session cannot silently take over the account.
+ */
+async function changePassword(req, res) {
+  const { current_password, new_password } = req.body;
+
+  const { rows } = await db.query(
+    `SELECT password_hash FROM app_users WHERE id = $1 AND is_active = true`,
+    [req.user.id]
+  );
+  if (rows.length === 0) throw ApiError.notFound('User not found');
+
+  const ok = await verifyPassword(current_password, rows[0].password_hash);
+  if (!ok) throw ApiError.badRequest('Your current password is incorrect');
+
+  const password_hash = await hashPassword(new_password);
+  await db.query(`UPDATE app_users SET password_hash = $2 WHERE id = $1`, [
+    req.user.id,
+    password_hash,
+  ]);
+  res.json({ data: { ok: true } });
+}
+
+module.exports = { signup, login, me, changePassword };

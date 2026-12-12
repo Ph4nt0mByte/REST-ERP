@@ -111,6 +111,21 @@ async function createRestaurant(req, res) {
   res.status(201).json({ data: result });
 }
 
+/**
+ * Reset any user's login password. Platform super-admins use this to help an
+ * owner (or any member) who has forgotten or lost access to their password.
+ */
+async function resetUserPassword(req, res) {
+  const password_hash = await hashPassword(req.body.password);
+  const { rows } = await db.query(
+    `UPDATE app_users SET password_hash = $2 WHERE id = $1
+     RETURNING id, full_name, email, phone, is_admin, is_active`,
+    [req.params.userId, password_hash]
+  );
+  if (rows.length === 0) throw ApiError.notFound('User not found');
+  res.json({ data: rows[0] });
+}
+
 // Activate / deactivate a restaurant (a deactivated one disappears from its
 // members' sign-in, since restaurantsForUser filters on r.is_active).
 async function setActive(req, res) {
@@ -123,4 +138,4 @@ async function setActive(req, res) {
   res.json({ data: rows[0] });
 }
 
-module.exports = { stats, listRestaurants, createRestaurant, setActive };
+module.exports = { stats, listRestaurants, createRestaurant, setActive, resetUserPassword };

@@ -114,6 +114,31 @@ async function updateMemberRole(req, res) {
   res.json({ data: rows[0] });
 }
 
+/**
+ * Reset a member's login password. Owners/managers use this when one of their
+ * staff forgets a password. Scoped to this restaurant: the target must be a
+ * member here, and platform super-admin accounts cannot be reset this way.
+ */
+async function resetMemberPassword(req, res) {
+  const { userId } = req.params;
+
+  const { rows: members } = await db.query(
+    `SELECT u.is_admin
+       FROM restaurant_users ru
+       JOIN app_users u ON u.id = ru.user_id
+      WHERE ru.restaurant_id = $1 AND ru.user_id = $2`,
+    [req.restaurantId, userId]
+  );
+  if (members.length === 0) throw ApiError.notFound('Member not found');
+  if (members[0].is_admin) {
+    throw ApiError.forbidden('You cannot reset a platform administrator password');
+  }
+
+  const password_hash = await hashPassword(req.body.password);
+  await db.query(`UPDATE app_users SET password_hash = $2 WHERE id = $1`, [userId, password_hash]);
+  res.json({ data: { user_id: userId } });
+}
+
 async function removeMember(req, res) {
   if (req.params.userId === req.user.id) {
     throw ApiError.badRequest('You cannot remove yourself');
@@ -160,6 +185,7 @@ module.exports = {
   listMembers,
   addMember,
   updateMemberRole,
+  resetMemberPassword,
   removeMember,
   listOrderTypeSettings,
   upsertOrderTypeSetting,

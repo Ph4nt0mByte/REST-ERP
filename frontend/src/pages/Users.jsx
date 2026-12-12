@@ -26,6 +26,8 @@ function Logins() {
   const { user } = useAuth();
   const members = useFetch('/restaurant/members', []);
   const [adding, setAdding] = useState(false);
+  const [pwFor, setPwFor] = useState(null); // member whose password we're resetting
+  const [changingMine, setChangingMine] = useState(false);
   const [error, setError] = useState(null);
 
   async function changeRole(userId, role) {
@@ -98,9 +100,20 @@ function Logins() {
                       )}
                     </td>
                     <td className="right">
-                      {!isOwner && !isMe && (
-                        <button className="btn sm danger" onClick={() => remove(m.user_id)}>Remove</button>
-                      )}
+                      <div className="btn-row" style={{ justifyContent: 'flex-end' }}>
+                        {isMe ? (
+                          <button className="btn sm" onClick={() => setChangingMine(true)}>
+                            Change password
+                          </button>
+                        ) : (
+                          <button className="btn sm" onClick={() => setPwFor(m)}>
+                            Set password
+                          </button>
+                        )}
+                        {!isOwner && !isMe && (
+                          <button className="btn sm danger" onClick={() => remove(m.user_id)}>Remove</button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 );
@@ -115,7 +128,134 @@ function Logins() {
       {adding && (
         <NewLoginModal onClose={() => setAdding(false)} onSaved={() => { setAdding(false); members.reload(); }} />
       )}
+      {pwFor && (
+        <SetPasswordModal member={pwFor} onClose={() => setPwFor(null)} onSaved={() => setPwFor(null)} />
+      )}
+      {changingMine && (
+        <ChangeMyPasswordModal onClose={() => setChangingMine(false)} onSaved={() => setChangingMine(false)} />
+      )}
     </div>
+  );
+}
+
+// Owner/manager sets a new password for another login (e.g. a cashier who
+// forgot theirs). No current password needed — this is an admin-style reset.
+function SetPasswordModal({ member, onClose, onSaved }) {
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+
+  async function save() {
+    setError(null);
+    setBusy(true);
+    try {
+      await http.post(`/restaurant/members/${member.user_id}/reset-password`, { password });
+      onSaved();
+    } catch (e) {
+      setError(e.friendlyMessage);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal
+      title={`Set password — ${member.full_name}`}
+      onClose={onClose}
+      footer={
+        <>
+          <button className="btn" onClick={onClose}>Cancel</button>
+          <button className="btn primary" disabled={busy || password.length < 6} onClick={save}>
+            {busy ? 'Saving…' : 'Set password'}
+          </button>
+        </>
+      }
+    >
+      <Alert>{error}</Alert>
+      <Field label="New password">
+        <input
+          type="password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          minLength={6}
+          autoFocus
+        />
+      </Field>
+      <div className="muted" style={{ fontSize: 12 }}>
+        They'll sign in with their email or phone and this new password. At least 6 characters.
+      </div>
+    </Modal>
+  );
+}
+
+// The signed-in user changes their own password (requires current password).
+function ChangeMyPasswordModal({ onClose, onSaved }) {
+  const [form, setForm] = useState({ current: '', next: '', confirm: '' });
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
+
+  const valid = form.current && form.next.length >= 6 && form.next === form.confirm;
+
+  async function save() {
+    setError(null);
+    setBusy(true);
+    try {
+      await http.post('/auth/change-password', {
+        current_password: form.current,
+        new_password: form.next,
+      });
+      setDone(true);
+      setTimeout(onSaved, 900);
+    } catch (e) {
+      setError(e.friendlyMessage);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal
+      title="Change my password"
+      onClose={onClose}
+      footer={
+        <>
+          <button className="btn" onClick={onClose}>Cancel</button>
+          <button className="btn primary" disabled={busy || done || !valid} onClick={save}>
+            {done ? 'Saved ✓' : busy ? 'Saving…' : 'Change password'}
+          </button>
+        </>
+      }
+    >
+      <Alert>{error}</Alert>
+      <Field label="Current password">
+        <input
+          type="password"
+          value={form.current}
+          onChange={(e) => setForm({ ...form, current: e.target.value })}
+          autoFocus
+        />
+      </Field>
+      <Field label="New password">
+        <input
+          type="password"
+          value={form.next}
+          onChange={(e) => setForm({ ...form, next: e.target.value })}
+          minLength={6}
+        />
+      </Field>
+      <Field label="Confirm new password">
+        <input
+          type="password"
+          value={form.confirm}
+          onChange={(e) => setForm({ ...form, confirm: e.target.value })}
+          minLength={6}
+        />
+      </Field>
+      {form.confirm && form.next !== form.confirm && (
+        <div className="muted" style={{ fontSize: 12, color: 'var(--danger, #c0392b)' }}>
+          The new passwords don't match.
+        </div>
+      )}
+    </Modal>
   );
 }
 
