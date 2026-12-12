@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useFetch } from '../hooks/useFetch';
 import { http } from '../lib/api';
 import { Spinner, Alert, Badge, Modal } from './ui';
@@ -6,6 +6,19 @@ import { money } from '../lib/format';
 
 export function tableLabel(tables, id) {
   return tables?.find((t) => t.id === id)?.label || 'Table';
+}
+
+// Work out whether a dish can be added to an order of this type, and a short
+// label to show. Out of ingredients => not addable (until purchased). Takeaway
+// packaging short or low ingredients => a heads-up, still addable.
+function availStatus(a, orderType) {
+  if (!a || !a.has_recipe) return { addable: true, label: null, cls: '' };
+  if (!a.ing_ok) return { addable: false, label: `Out: ${a.ing_out.join(', ')}`, cls: 'out' };
+  if (orderType !== 'dine_in' && a.pack_out && a.pack_out.length) {
+    return { addable: true, label: `Kit out: ${a.pack_out.join(', ')}`, cls: 'warn' };
+  }
+  if (a.low) return { addable: true, label: 'Low', cls: 'warn' };
+  return { addable: true, label: null, cls: '' };
 }
 
 export function priceForType(mi, type) {
@@ -24,6 +37,12 @@ export function NewOrderModal({ onClose, onCreated, currency, heldIds, initialTa
   const staff = useFetch('/staff?is_active=true&limit=200', []);
   const tablesFetch = useFetch('/dining-tables', []);
   const tables = tablesFetch.data || [];
+  const availFetch = useFetch('/reports/order-availability', []);
+  const availMap = useMemo(
+    () => Object.fromEntries(((availFetch.data?.items) || []).map((a) => [a.menu_item_id, a])),
+    [availFetch.data]
+  );
+  const orderPack = availFetch.data?.order_pack;
   const [orderType, setOrderType] = useState('dine_in');
   const [tableId, setTableId] = useState(initialTableId || '');
   const [waiterId, setWaiterId] = useState('');
@@ -176,20 +195,32 @@ export function NewOrderModal({ onClose, onCreated, currency, heldIds, initialTa
         </div>
       )}
 
+      {orderType !== 'dine_in' && orderPack && !orderPack.ok && (
+        <Alert kind="warn">
+          ⚠ Takeaway packaging is out: <strong>{orderPack.out.join(', ')}</strong>. Purchase it so takeaway orders can be packed.
+        </Alert>
+      )}
+
       <label>Menu</label>
       <div style={{ maxHeight: 180, overflowY: 'auto', border: '1px solid var(--border)', borderRadius: 8, padding: 6, marginBottom: 12 }}>
         {menu.loading ? (
           <Spinner />
         ) : (
-          menu.data?.map((mi) => (
-            <div key={mi.id} className="flex between items-center" style={{ padding: '6px 8px' }}>
-              <span>{mi.name}</span>
-              <span className="flex items-center gap">
-                <span className="muted">{money(priceFor(mi), currency)}</span>
-                <button className="btn sm" onClick={() => add(mi)}>+</button>
-              </span>
-            </div>
-          ))
+          menu.data?.map((mi) => {
+            const st = availStatus(availMap[mi.id], orderType);
+            return (
+              <div key={mi.id} className="flex between items-center" style={{ padding: '6px 8px', opacity: st.addable ? 1 : 0.6 }}>
+                <span className="flex items-center gap">
+                  {mi.name}
+                  {st.label && <span className={`avail-tag ${st.cls}`}>{st.cls === 'out' ? '⛔' : '⚠'} {st.label}</span>}
+                </span>
+                <span className="flex items-center gap">
+                  <span className="muted">{money(priceFor(mi), currency)}</span>
+                  <button className="btn sm" disabled={!st.addable} title={st.addable ? '' : 'Out of stock — purchase ingredients first'} onClick={() => add(mi)}>+</button>
+                </span>
+              </div>
+            );
+          })
         )}
       </div>
 
@@ -221,6 +252,12 @@ export function OrderDetailModal({ id, onClose, onChanged, currency }) {
   const methods = useFetch('/payment-methods?is_active=true', []);
   const menu = useFetch('/menu-items?is_available=true&limit=200', []);
   const staff = useFetch('/staff?is_active=true&limit=200', []);
+  const availFetch = useFetch('/reports/order-availability', []);
+  const availMap = useMemo(
+    () => Object.fromEntries(((availFetch.data?.items) || []).map((a) => [a.menu_item_id, a])),
+    [availFetch.data]
+  );
+  const orderPack = availFetch.data?.order_pack;
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   const [method, setMethod] = useState('');
@@ -381,23 +418,34 @@ export function OrderDetailModal({ id, onClose, onChanged, currency }) {
                     onChange={(e) => setSearch(e.target.value)}
                     style={{ marginBottom: 8 }}
                   />
+                  {o.order_type !== 'dine_in' && orderPack && !orderPack.ok && (
+                    <Alert kind="warn">
+                      ⚠ Takeaway packaging is out: <strong>{orderPack.out.join(', ')}</strong>. Purchase it to pack takeaway orders.
+                    </Alert>
+                  )}
                   <div style={{ maxHeight: 220, overflowY: 'auto', border: '1px solid var(--border)', borderRadius: 8 }}>
                     {menu.loading ? (
                       <Spinner />
                     ) : filteredMenu.length ? (
-                      filteredMenu.map((mi) => (
-                        <div
-                          key={mi.id}
-                          className="flex between items-center"
-                          style={{ padding: '8px 10px', borderTop: '1px solid var(--border)' }}
-                        >
-                          <span>{mi.name}</span>
-                          <span className="flex items-center gap">
-                            <span className="muted">{money(priceForType(mi, o.order_type), currency)}</span>
-                            <button className="btn sm primary" disabled={busy} onClick={() => addMenuItem(mi)}>+</button>
-                          </span>
-                        </div>
-                      ))
+                      filteredMenu.map((mi) => {
+                        const st = availStatus(availMap[mi.id], o.order_type);
+                        return (
+                          <div
+                            key={mi.id}
+                            className="flex between items-center"
+                            style={{ padding: '8px 10px', borderTop: '1px solid var(--border)', opacity: st.addable ? 1 : 0.6 }}
+                          >
+                            <span className="flex items-center gap">
+                              {mi.name}
+                              {st.label && <span className={`avail-tag ${st.cls}`}>{st.cls === 'out' ? '⛔' : '⚠'} {st.label}</span>}
+                            </span>
+                            <span className="flex items-center gap">
+                              <span className="muted">{money(priceForType(mi, o.order_type), currency)}</span>
+                              <button className="btn sm primary" disabled={busy || !st.addable} title={st.addable ? '' : 'Out of stock — purchase ingredients first'} onClick={() => addMenuItem(mi)}>+</button>
+                            </span>
+                          </div>
+                        );
+                      })
                     ) : (
                       <div className="muted" style={{ padding: 12 }}>No matching items.</div>
                     )}

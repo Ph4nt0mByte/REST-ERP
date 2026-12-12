@@ -3,6 +3,7 @@ import { useFetch } from '../hooks/useFetch';
 import { http } from '../lib/api';
 import { Spinner, Alert, Empty, Modal, Field } from '../components/ui';
 import PackagingUsageModal from '../components/PackagingUsageModal';
+import LowStockBanner from '../components/LowStockBanner';
 import { money, num } from '../lib/format';
 import { useAuth } from '../context/AuthContext';
 
@@ -55,6 +56,7 @@ export default function Stock() {
 
   return (
     <>
+      <LowStockBanner />
       <div className="card">
         <div className="flex between items-center">
           <div>

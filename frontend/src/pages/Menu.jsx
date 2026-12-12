@@ -2,6 +2,7 @@ import { forwardRef, useImperativeHandle, useMemo, useRef, useState } from 'reac
 import { useFetch } from '../hooks/useFetch';
 import { http } from '../lib/api';
 import { Spinner, Alert, Empty, Modal, Field } from '../components/ui';
+import LowStockBanner from '../components/LowStockBanner';
 import { money, num } from '../lib/format';
 import { useAuth } from '../context/AuthContext';
 
@@ -11,21 +12,25 @@ export default function Menu() {
   const items = useFetch('/menu-items?limit=200', []);
   const categories = useFetch('/menu-categories', []);
   const costs = useFetch('/reports/menu-cost', []); // recipe_cost + food_cost_percent per item
+  const avail = useFetch('/reports/menu-availability', []); // stock availability per item
   const [editing, setEditing] = useState(null); // item or {} for new
 
   const catName = (id) => categories.data?.find((c) => c.id === id)?.name || '—';
   const costOf = (id) => costs.data?.find((c) => c.menu_item_id === id);
+  const availOf = (id) => avail.data?.find((a) => a.menu_item_id === id);
 
   function closeAndRefresh(reload) {
     setEditing(null);
     if (reload) {
       items.reload();
       costs.reload();
+      avail.reload();
     }
   }
 
   return (
     <>
+      <LowStockBanner />
       <div className="card">
         <div className="flex between items-center" style={{ marginBottom: 16 }}>
           <h3 style={{ margin: 0 }}>Menu items</h3>
@@ -46,6 +51,7 @@ export default function Menu() {
                 <th className="num">Price</th>
                 <th className="num">Recipe cost</th>
                 <th className="num">Food cost %</th>
+                <th>Stock</th>
                 <th>Available</th>
                 <th></th>
               </tr>
@@ -72,6 +78,7 @@ export default function Menu() {
                     <td className="num" style={pctStyle(pct)}>
                       {pct != null ? `${num(pct, 1)}%` : '—'}
                     </td>
+                    <td><StockStatus a={availOf(m.id)} loading={avail.loading} /></td>
                     <td>{m.is_available ? 'Yes' : 'No'}</td>
                     <td className="right">
                       <button className="btn sm" onClick={() => setEditing(m)}>Edit</button>
@@ -98,6 +105,33 @@ export default function Menu() {
         />
       )}
     </>
+  );
+}
+
+// Stock availability of a dish, worked out from its recipe vs current stock.
+function StockStatus({ a, loading }) {
+  if (loading) return <span className="muted">…</span>;
+  if (!a || !a.has_recipe) {
+    return <span className="badge gray" title="No recipe — stock isn't tracked for this item">Not tracked</span>;
+  }
+  if (!a.makeable) {
+    return (
+      <span className="badge cancelled" title={`Not enough: ${a.out_names.join(', ')}`}>
+        ⛔ Out of stock
+      </span>
+    );
+  }
+  if (a.low) {
+    return (
+      <span className="badge open" title={`Running low: ${a.low_names.join(', ')}`}>
+        ⚠ Low ({a.low_names.length})
+      </span>
+    );
+  }
+  return (
+    <span className="badge completed" title={a.servings != null ? `About ${a.servings} servings left` : ''}>
+      In stock{a.servings != null ? ` · ~${a.servings}` : ''}
+    </span>
   );
 }
 

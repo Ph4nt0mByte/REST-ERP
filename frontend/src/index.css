@@ -383,3 +383,20 @@ input:focus, select:focus, textarea:focus { outline: 2px solid rgba(232,80,46,.2
 
 /* Admin link in the sidebar */
 .sidebar nav a.nav-admin { margin-top: 10px; border-top: 1px solid rgba(255,255,255,.12); border-radius: 0; padding-top: 14px; }
+
+/* ---- Low-stock warning banner (added) ---- */
+.lowstock-banner {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  background: #fff7ed; border: 1px solid #fed7aa; color: #9a3412;
+  border-radius: var(--radius); padding: 12px 14px; margin-bottom: 16px;
+}
+.lowstock-banner .ls-badge { font-weight: 700; white-space: nowrap; }
+.lowstock-banner .ls-text { flex: 1; min-width: 180px; font-size: 14px; }
+.lowstock-banner .btn { margin-left: auto; }
+
+/* ---- Inline availability tag in the order menu list (added) ---- */
+.avail-tag {
+  font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 999px; white-space: nowrap;
+}
+.avail-tag.out { background: #fee2e2; color: #991b1b; }
+.avail-tag.warn { background: #fff7ed; color: #9a3412; }
