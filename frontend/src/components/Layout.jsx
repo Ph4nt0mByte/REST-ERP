@@ -14,7 +14,7 @@ const NAV = [
   { to: '/stock', label: 'Stock', roles: [...OWNER_LEVEL, 'storekeeper'] },
   { to: '/purchases', label: 'Purchases', roles: [...OWNER_LEVEL, 'storekeeper'] },
   { to: '/reports', label: 'Reports', roles: OWNER_LEVEL },
-  { to: '/users', label: 'User management', roles: OWNER_LEVEL },
+  { to: '/users', label: 'User management', roles: ['owner', 'manager'] },
 ];
 
 export default function Layout() {

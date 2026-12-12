@@ -89,7 +89,7 @@ export default function App() {
             <Route path="stock" element={<RoleRoute allow={[...OWNER_LEVEL, 'storekeeper']}><Stock /></RoleRoute>} />
             <Route path="purchases" element={<RoleRoute allow={[...OWNER_LEVEL, 'storekeeper']}><Purchases /></RoleRoute>} />
             <Route path="reports" element={<RoleRoute allow={OWNER_LEVEL}><Reports /></RoleRoute>} />
-            <Route path="users" element={<RoleRoute allow={OWNER_LEVEL}><Users /></RoleRoute>} />
+            <Route path="users" element={<RoleRoute allow={['owner', 'manager']}><Users /></RoleRoute>} />
           </Route>
 
           <Route path="*" element={<Navigate to="/" replace />} />

@@ -168,6 +168,24 @@ function PurchaseForm({ currency, onCreated }) {
   const [error, setError] = useState(null);
   const [okMsg, setOkMsg] = useState(null);
   const [busy, setBusy] = useState(false);
+  // Inline "new supplier" so one can be created on the spot and reused later.
+  const [supMode, setSupMode] = useState('pick'); // 'pick' | 'add'
+  const [newSup, setNewSup] = useState({ name: '', phone: '' });
+
+  async function addSupplier() {
+    const name = newSup.name.trim();
+    if (!name) return;
+    setError(null);
+    try {
+      const made = await http.post('/suppliers', { name, phone: newSup.phone || null });
+      await suppliers.reload();
+      setHead((h) => ({ ...h, supplier_id: made.id }));
+      setNewSup({ name: '', phone: '' });
+      setSupMode('pick');
+    } catch (e) {
+      setError(e.friendlyMessage);
+    }
+  }
 
   const stockMap = useMemo(
     () => Object.fromEntries((stock.data || []).map((s) => [s.id, s])),
@@ -177,11 +195,27 @@ function PurchaseForm({ currency, onCreated }) {
     () => Object.fromEntries((units.data || []).map((u) => [u.code, u])),
     [units.data]
   );
+  // Items to restock (at/below their minimum, most-urgent first) are pulled into
+  // a group at the top so they're the first thing you buy; the rest follow,
+  // grouped by type.
   const itemGroups = useMemo(() => {
+    const all = stock.data || [];
+    const low = all
+      .filter((s) => Number(s.current_qty) <= Number(s.min_qty))
+      .sort((a, b) => Number(a.current_qty) - Number(b.current_qty));
+    const lowIds = new Set(low.map((s) => s.id));
+
     const by = Object.fromEntries(KIND_ORDER.map((k) => [k, []]));
-    for (const s of stock.data || []) (by[s.kind] || by.other).push(s);
-    return KIND_ORDER.map((k) => ({ kind: k, label: KIND_LABELS[k], rows: by[k] || [] }))
+    for (const s of all) {
+      if (lowIds.has(s.id)) continue; // already shown in the restock group
+      (by[s.kind] || by.other).push(s);
+    }
+    const rest = KIND_ORDER.map((k) => ({ kind: k, label: KIND_LABELS[k], rows: by[k] || [] }))
       .filter((g) => g.rows.length);
+
+    return low.length
+      ? [{ kind: '__low__', label: '⚠ Low / out — restock first', rows: low }, ...rest]
+      : rest;
   }, [stock.data]);
 
   const allUnits = useMemo(() => {
@@ -286,10 +320,39 @@ function PurchaseForm({ currency, onCreated }) {
 
       <div className="inline">
         <Field label="Supplier (optional)">
-          <select value={head.supplier_id} onChange={(e) => setHead({ ...head, supplier_id: e.target.value })}>
-            <option value="">—</option>
-            {suppliers.data?.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-          </select>
+          {supMode === 'add' ? (
+            <div className="pf-newitem">
+              <input
+                autoFocus
+                placeholder="Supplier name"
+                value={newSup.name}
+                onChange={(e) => setNewSup({ ...newSup, name: e.target.value })}
+                onKeyDown={(e) => e.key === 'Enter' && addSupplier()}
+              />
+              <input
+                placeholder="Phone (optional)"
+                value={newSup.phone}
+                onChange={(e) => setNewSup({ ...newSup, phone: e.target.value })}
+              />
+              <button type="button" className="btn sm primary" disabled={!newSup.name.trim()} onClick={addSupplier}>Save</button>
+              <button type="button" className="btn sm" onClick={() => { setSupMode('pick'); setNewSup({ name: '', phone: '' }); }}>Cancel</button>
+            </div>
+          ) : (
+            <div className="pf-pick">
+              <select
+                value={head.supplier_id}
+                onChange={(e) =>
+                  e.target.value === '__new__'
+                    ? setSupMode('add')
+                    : setHead({ ...head, supplier_id: e.target.value })
+                }
+              >
+                <option value="">—</option>
+                {suppliers.data?.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                <option value="__new__">➕ New supplier…</option>
+              </select>
+            </div>
+          )}
         </Field>
         <Field label="Invoice # (optional)">
           <input value={head.invoice_no} onChange={(e) => setHead({ ...head, invoice_no: e.target.value })} />
@@ -354,7 +417,11 @@ function PurchaseForm({ currency, onCreated }) {
                               {itemGroups.map((g) => (
                                 <optgroup key={g.kind} label={g.label}>
                                   {g.rows.map((s) => (
-                                    <option key={s.id} value={s.id}>{s.name}</option>
+                                    <option key={s.id} value={s.id}>
+                                      {g.kind === '__low__'
+                                        ? `${s.name} — ${num(s.current_qty)} ${s.unit_code} left`
+                                        : s.name}
+                                    </option>
                                   ))}
                                 </optgroup>
                               ))}
