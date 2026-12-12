@@ -19,7 +19,7 @@ export function Badge({ status }) {
   return <span className={`badge ${cls}`}>{status}</span>;
 }
 
-export function Modal({ title, onClose, children, footer }) {
+export function Modal({ title, onClose, children, footer, size }) {
   useEffect(() => {
     const onKey = (e) => e.key === 'Escape' && onClose?.();
     window.addEventListener('keydown', onKey);
@@ -28,7 +28,7 @@ export function Modal({ title, onClose, children, footer }) {
 
   return (
     <div className="modal-overlay" onMouseDown={onClose}>
-      <div className="modal" onMouseDown={(e) => e.stopPropagation()}>
+      <div className={`modal${size ? ` ${size}` : ''}`} onMouseDown={(e) => e.stopPropagation()}>
         <div className="flex between items-center">
           <h3>{title}</h3>
           <button className="btn sm" onClick={onClose}>

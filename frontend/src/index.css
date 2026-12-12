@@ -400,3 +400,24 @@ input:focus, select:focus, textarea:focus { outline: 2px solid rgba(232,80,46,.2
 }
 .avail-tag.out { background: #fee2e2; color: #991b1b; }
 .avail-tag.warn { background: #fff7ed; color: #9a3412; }
+
+/* ---- Wide modal + categorized menu browser for New Order (added) ---- */
+.modal.lg { max-width: 880px; }
+
+.menu-browser { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; margin-bottom: 14px; }
+.menu-browser-head { position: sticky; top: 0; background: var(--surface); padding: 10px; border-bottom: 1px solid var(--border); z-index: 1; }
+.menu-search { width: 100%; margin-bottom: 8px; }
+.cat-chips { display: flex; flex-wrap: nowrap; overflow-x: auto; margin-bottom: 0; -webkit-overflow-scrolling: touch; }
+.cat-chips .range-tab { white-space: nowrap; }
+
+.menu-browser-list { max-height: 46vh; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.menu-group-head {
+  position: sticky; top: 0; background: #f3f4f6; color: var(--text-muted);
+  font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em;
+  padding: 6px 12px; border-bottom: 1px solid var(--border);
+}
+.menu-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 12px; border-bottom: 1px solid var(--border); }
+.menu-row:last-child { border-bottom: none; }
+.avail-tag.incart { background: #e0e7ff; color: #3730a3; }
+
+@media (max-width: 600px) { .menu-browser-list { max-height: 40vh; } }

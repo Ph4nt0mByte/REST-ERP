@@ -33,7 +33,8 @@ export function priceForType(mi, type) {
 /* serving this order, build the cart. A table can be added on the fly. */
 /* ------------------------------------------------------------------ */
 export function NewOrderModal({ onClose, onCreated, currency, heldIds, initialTableId }) {
-  const menu = useFetch('/menu-items?is_available=true&limit=200', []);
+  const menu = useFetch('/menu-items?is_available=true&limit=500', []);
+  const menuCats = useFetch('/menu-categories', []);
   const staff = useFetch('/staff?is_active=true&limit=200', []);
   const tablesFetch = useFetch('/dining-tables', []);
   const tables = tablesFetch.data || [];
@@ -52,6 +53,29 @@ export function NewOrderModal({ onClose, onCreated, currency, heldIds, initialTa
   const [busy, setBusy] = useState(false);
   const [addingTable, setAddingTable] = useState(false);
   const [newTableLabel, setNewTableLabel] = useState('');
+  const [search, setSearch] = useState('');
+  const [cat, setCat] = useState('all'); // selected category filter
+
+  // Menu grouped by category, filtered by search + selected category — so a long
+  // menu (hundreds of items) stays easy to scan and select from.
+  const menuGroups = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const items = (menu.data || []).filter(
+      (mi) => (!q || mi.name.toLowerCase().includes(q)) && (cat === 'all' || (mi.category_id || 'none') === cat)
+    );
+    const byCat = new Map();
+    for (const mi of items) {
+      const key = mi.category_id || 'none';
+      if (!byCat.has(key)) byCat.set(key, []);
+      byCat.get(key).push(mi);
+    }
+    const out = [];
+    for (const c of menuCats.data || []) if (byCat.has(c.id)) out.push({ id: c.id, name: c.name, rows: byCat.get(c.id) });
+    if (byCat.has('none')) out.push({ id: 'none', name: 'Uncategorized', rows: byCat.get('none') });
+    return out;
+  }, [menu.data, menuCats.data, search, cat]);
+
+  const resultCount = menuGroups.reduce((n, g) => n + g.rows.length, 0);
 
   // Add a table on the spot so a brand-new restaurant isn't stuck.
   async function addTable() {
@@ -108,6 +132,7 @@ export function NewOrderModal({ onClose, onCreated, currency, heldIds, initialTa
   return (
     <Modal
       title="New order"
+      size="lg"
       onClose={onClose}
       footer={
         <>
@@ -202,26 +227,61 @@ export function NewOrderModal({ onClose, onCreated, currency, heldIds, initialTa
       )}
 
       <label>Menu</label>
-      <div style={{ maxHeight: 180, overflowY: 'auto', border: '1px solid var(--border)', borderRadius: 8, padding: 6, marginBottom: 12 }}>
-        {menu.loading ? (
-          <Spinner />
-        ) : (
-          menu.data?.map((mi) => {
-            const st = availStatus(availMap[mi.id], orderType);
-            return (
-              <div key={mi.id} className="flex between items-center" style={{ padding: '6px 8px', opacity: st.addable ? 1 : 0.6 }}>
-                <span className="flex items-center gap">
-                  {mi.name}
-                  {st.label && <span className={`avail-tag ${st.cls}`}>{st.cls === 'out' ? '⛔' : '⚠'} {st.label}</span>}
-                </span>
-                <span className="flex items-center gap">
-                  <span className="muted">{money(priceFor(mi), currency)}</span>
-                  <button className="btn sm" disabled={!st.addable} title={st.addable ? '' : 'Out of stock — purchase ingredients first'} onClick={() => add(mi)}>+</button>
-                </span>
+      <div className="menu-browser">
+        <div className="menu-browser-head">
+          <input
+            className="menu-search"
+            placeholder="🔍 Search menu…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+          <div className="range-tabs cat-chips">
+            <button type="button" className={`range-tab${cat === 'all' ? ' active' : ''}`} onClick={() => setCat('all')}>
+              All
+            </button>
+            {(menuCats.data || []).map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                className={`range-tab${cat === c.id ? ' active' : ''}`}
+                onClick={() => setCat(c.id)}
+              >
+                {c.name}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="menu-browser-list">
+          {menu.loading ? (
+            <Spinner />
+          ) : resultCount === 0 ? (
+            <div className="muted" style={{ padding: 16, textAlign: 'center' }}>No matching items.</div>
+          ) : (
+            menuGroups.map((g) => (
+              <div key={g.id} className="menu-group">
+                <div className="menu-group-head">{g.name} <span className="muted">· {g.rows.length}</span></div>
+                {g.rows.map((mi) => {
+                  const st = availStatus(availMap[mi.id], orderType);
+                  const inCart = cart.find((x) => x.menu_item_id === mi.id);
+                  return (
+                    <div key={mi.id} className="menu-row" style={{ opacity: st.addable ? 1 : 0.6 }}>
+                      <span className="flex items-center gap" style={{ flexWrap: 'wrap' }}>
+                        {mi.name}
+                        {inCart && <span className="avail-tag incart">× {inCart.qty}</span>}
+                        {st.label && <span className={`avail-tag ${st.cls}`}>{st.cls === 'out' ? '⛔' : '⚠'} {st.label}</span>}
+                      </span>
+                      <span className="flex items-center gap">
+                        <span className="muted">{money(priceFor(mi), currency)}</span>
+                        <button className="btn sm" disabled={!st.addable} title={st.addable ? '' : 'Out of stock — purchase ingredients first'} onClick={() => add(mi)}>+</button>
+                      </span>
+                    </div>
+                  );
+                })}
               </div>
-            );
-          })
-        )}
+            ))
+          )}
+        </div>
       </div>
 
       {cart.length > 0 && (
