@@ -421,3 +421,13 @@ input:focus, select:focus, textarea:focus { outline: 2px solid rgba(232,80,46,.2
 .avail-tag.incart { background: #e0e7ff; color: #3730a3; }
 
 @media (max-width: 600px) { .menu-browser-list { max-height: 40vh; } }
+
+/* ---- Inline purchase registration table (added) ---- */
+.pf-table td, .pf-table th { vertical-align: top; }
+.pf-table td { padding-top: 10px; padding-bottom: 10px; }
+.pf-table input, .pf-table select { width: 100%; }
+.pf-pick { display: flex; gap: 8px; align-items: center; }
+.pf-pick select { flex: 1; }
+.pf-newitem { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.pf-newitem input { flex: 2; min-width: 150px; }
+.pf-newitem select { flex: 1; min-width: 130px; width: auto; }

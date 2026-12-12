@@ -38,8 +38,7 @@ const TABS = [
 export default function Purchases() {
   const { activeRestaurant } = useAuth();
   const currency = activeRestaurant?.currency || 'ETB';
-  const list = useFetch('/purchases?limit=100', []);
-  const [creating, setCreating] = useState(false);
+  const list = useFetch('/purchases?limit=200', []);
   const [busyId, setBusyId] = useState(null);
   const [error, setError] = useState(null);
   const [tab, setTab] = useState('all');
@@ -48,7 +47,6 @@ export default function Purchases() {
   const [assignQueue, setAssignQueue] = useState([]);
 
   function handleCreated(newPackaging) {
-    setCreating(false);
     list.reload();
     if (newPackaging?.length) setAssignQueue(newPackaging);
   }
@@ -76,22 +74,24 @@ export default function Purchases() {
 
   return (
     <>
+      {/* Register a purchase — inline on the page (full width, no modal) */}
+      <PurchaseForm currency={currency} onCreated={handleCreated} />
+
+      {/* History of all purchases */}
       <div className="card">
         <div className="flex between items-center" style={{ marginBottom: 12 }}>
-          <h3 style={{ margin: 0 }}>Purchases</h3>
-          <button className="btn primary" onClick={() => setCreating(true)}>+ New purchase</button>
-        </div>
-
-        <div className="range-tabs" style={{ marginBottom: 12 }}>
-          {TABS.map((t) => (
-            <button
-              key={t.key}
-              className={`range-tab${tab === t.key ? ' active' : ''}`}
-              onClick={() => setTab(t.key)}
-            >
-              {t.label}
-            </button>
-          ))}
+          <h3 style={{ margin: 0 }}>Purchase history</h3>
+          <div className="range-tabs" style={{ margin: 0 }}>
+            {TABS.map((t) => (
+              <button
+                key={t.key}
+                className={`range-tab${tab === t.key ? ' active' : ''}`}
+                onClick={() => setTab(t.key)}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
         </div>
 
         <Alert>{error}</Alert>
@@ -100,38 +100,38 @@ export default function Purchases() {
           <Spinner />
         ) : rows.length ? (
           <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Date</th>
-                <th>Invoice</th>
-                <th className="num">Food</th>
-                <th className="num">Non-food</th>
-                <th className="num">Total</th>
-                <th>Status</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((p) => (
-                <tr key={p.id} style={{ cursor: 'pointer' }} onClick={() => setDetailId(p.id)}>
-                  <td>{date(p.purchase_date)}</td>
-                  <td className="muted">{p.invoice_no || '—'}</td>
-                  <td className="num">{Number(p.food_total) > 0 ? money(p.food_total, currency) : '—'}</td>
-                  <td className="num">{Number(p.nonfood_total) > 0 ? money(p.nonfood_total, currency) : '—'}</td>
-                  <td className="num">{money(p.total, currency)}</td>
-                  <td>{p.is_posted ? <Badge status="completed" /> : <span className="badge open">draft</span>}</td>
-                  <td className="right" onClick={(e) => e.stopPropagation()}>
-                    {!p.is_posted && (
-                      <button className="btn sm success" disabled={busyId === p.id} onClick={() => post(p.id)}>
-                        {busyId === p.id ? 'Posting…' : 'Add to stock'}
-                      </button>
-                    )}
-                  </td>
+            <table>
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Invoice</th>
+                  <th className="num">Food</th>
+                  <th className="num">Non-food</th>
+                  <th className="num">Total</th>
+                  <th>Status</th>
+                  <th></th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {rows.map((p) => (
+                  <tr key={p.id} style={{ cursor: 'pointer' }} onClick={() => setDetailId(p.id)}>
+                    <td>{date(p.purchase_date)}</td>
+                    <td className="muted">{p.invoice_no || '—'}</td>
+                    <td className="num">{Number(p.food_total) > 0 ? money(p.food_total, currency) : '—'}</td>
+                    <td className="num">{Number(p.nonfood_total) > 0 ? money(p.nonfood_total, currency) : '—'}</td>
+                    <td className="num">{money(p.total, currency)}</td>
+                    <td>{p.is_posted ? <Badge status="completed" /> : <span className="badge open">draft</span>}</td>
+                    <td className="right" onClick={(e) => e.stopPropagation()}>
+                      {!p.is_posted && (
+                        <button className="btn sm success" disabled={busyId === p.id} onClick={() => post(p.id)}>
+                          {busyId === p.id ? 'Posting…' : 'Add to stock'}
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         ) : (
           <Empty>{tab === 'all' ? 'No purchases yet.' : `No ${tab === 'food' ? 'food' : 'non-food'} purchases yet.`}</Empty>
@@ -140,14 +140,6 @@ export default function Purchases() {
 
       {detailId && (
         <PurchaseDetailModal id={detailId} currency={currency} onClose={() => setDetailId(null)} />
-      )}
-
-      {creating && (
-        <NewPurchaseModal
-          currency={currency}
-          onClose={() => setCreating(false)}
-          onCreated={handleCreated}
-        />
       )}
 
       {assignQueue.length > 0 && (
@@ -160,6 +152,265 @@ export default function Purchases() {
         />
       )}
     </>
+  );
+}
+
+const EMPTY_LINE = { stock_item_id: '', newName: '', kind: 'ingredient', qty: '', unit_code: 'pcs', unit_price: '' };
+
+// Inline, full-width form to register a purchase. Lives on the page (not a
+// modal) so there's room for a clear item-by-item table.
+function PurchaseForm({ currency, onCreated }) {
+  const stock = useFetch('/stock-items?limit=300&is_active=true', []);
+  const suppliers = useFetch('/suppliers', []);
+  const units = useFetch('/units', []);
+  const [head, setHead] = useState({ supplier_id: '', invoice_no: '', purchase_date: '' });
+  const [lines, setLines] = useState([{ ...EMPTY_LINE }]);
+  const [error, setError] = useState(null);
+  const [okMsg, setOkMsg] = useState(null);
+  const [busy, setBusy] = useState(false);
+
+  const stockMap = useMemo(
+    () => Object.fromEntries((stock.data || []).map((s) => [s.id, s])),
+    [stock.data]
+  );
+  const unitMap = useMemo(
+    () => Object.fromEntries((units.data || []).map((u) => [u.code, u])),
+    [units.data]
+  );
+  const itemGroups = useMemo(() => {
+    const by = Object.fromEntries(KIND_ORDER.map((k) => [k, []]));
+    for (const s of stock.data || []) (by[s.kind] || by.other).push(s);
+    return KIND_ORDER.map((k) => ({ kind: k, label: KIND_LABELS[k], rows: by[k] || [] }))
+      .filter((g) => g.rows.length);
+  }, [stock.data]);
+
+  const allUnits = useMemo(() => {
+    const codes = (units.data || []).map((u) => u.code);
+    return codes.length ? codes : UNIT_FALLBACK;
+  }, [units.data]);
+
+  function unitsForLine(l) {
+    if (l.stock_item_id === '__new__') return allUnits;
+    const si = stockMap[l.stock_item_id];
+    const base = si && unitMap[si.unit_code]?.base_code;
+    if (!base) return allUnits;
+    return (units.data || []).filter((u) => u.base_code === base).map((u) => u.code);
+  }
+
+  function setLine(i, patch) {
+    setLines((ls) => ls.map((l, idx) => (idx === i ? { ...l, ...patch } : l)));
+  }
+  function pickItem(i, value) {
+    if (value === '__new__') {
+      setLine(i, { stock_item_id: '__new__', newName: '', kind: 'ingredient', unit_code: 'pcs' });
+      return;
+    }
+    const si = stockMap[value];
+    setLine(i, { stock_item_id: value, unit_code: si?.unit_code || 'pcs' });
+  }
+  const addLine = () => setLines((ls) => [...ls, { ...EMPTY_LINE }]);
+  const removeLine = (i) => setLines((ls) => (ls.length === 1 ? ls : ls.filter((_, idx) => idx !== i)));
+
+  const lineTotal = (l) => (Number(l.qty) || 0) * (Number(l.unit_price) || 0);
+  const total = lines.reduce((s, l) => s + lineTotal(l), 0);
+  const lineValid = (l) => {
+    const hasItem = l.stock_item_id === '__new__' ? l.newName.trim() !== '' : l.stock_item_id !== '';
+    return hasItem && Number(l.qty) > 0 && l.unit_price !== '' && Number(l.unit_price) >= 0;
+  };
+  const valid = lines.length > 0 && lines.every(lineValid);
+
+  function reset() {
+    setHead({ supplier_id: '', invoice_no: '', purchase_date: '' });
+    setLines([{ ...EMPTY_LINE }]);
+  }
+
+  async function save(thenPost) {
+    setError(null);
+    setOkMsg(null);
+    setBusy(true);
+    try {
+      const createdByName = new Map();
+      const newPackaging = [];
+      const resolved = [];
+      for (const l of lines) {
+        let stockItemId = l.stock_item_id;
+        if (l.stock_item_id === '__new__') {
+          const name = l.newName.trim();
+          const key = name.toLowerCase();
+          const existing = (stock.data || []).find((s) => s.name.trim().toLowerCase() === key);
+          if (existing) stockItemId = existing.id;
+          else if (createdByName.has(key)) stockItemId = createdByName.get(key);
+          else {
+            const kind = l.kind || 'ingredient';
+            const made = await http.post('/stock-items', { name, unit_code: l.unit_code, kind });
+            stockItemId = made.id;
+            createdByName.set(key, made.id);
+            if (kind === 'packaging') newPackaging.push({ id: made.id, name: made.name });
+          }
+        }
+        resolved.push({
+          stock_item_id: stockItemId,
+          qty: Number(l.qty),
+          unit_code: l.unit_code,
+          unit_price: Number(l.unit_price),
+        });
+      }
+
+      const created = await http.post('/purchases', {
+        supplier_id: head.supplier_id || null,
+        invoice_no: head.invoice_no || null,
+        purchase_date: head.purchase_date || undefined,
+        lines: resolved,
+      });
+      if (thenPost) await http.post(`/purchases/${created.id}/post`);
+      stock.reload();
+      reset();
+      setOkMsg(thenPost ? 'Purchase added to stock.' : 'Purchase saved as a draft.');
+      onCreated(newPackaging);
+    } catch (e) {
+      setError(e.friendlyMessage);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="card">
+      <h3 style={{ marginTop: 0 }}>Register a purchase</h3>
+      <p className="muted" style={{ marginTop: 0, fontSize: 13 }}>
+        List what you bought, then <strong>Add to stock</strong> to update quantities and average costs.
+      </p>
+
+      <Alert>{error}</Alert>
+      {okMsg && <Alert kind="success">{okMsg}</Alert>}
+
+      <div className="inline">
+        <Field label="Supplier (optional)">
+          <select value={head.supplier_id} onChange={(e) => setHead({ ...head, supplier_id: e.target.value })}>
+            <option value="">—</option>
+            {suppliers.data?.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </select>
+        </Field>
+        <Field label="Invoice # (optional)">
+          <input value={head.invoice_no} onChange={(e) => setHead({ ...head, invoice_no: e.target.value })} />
+        </Field>
+        <Field label="Date (optional)">
+          <input type="date" value={head.purchase_date} onChange={(e) => setHead({ ...head, purchase_date: e.target.value })} />
+        </Field>
+      </div>
+
+      <label style={{ display: 'block', fontWeight: 600, margin: '10px 0 8px' }}>What did you buy?</label>
+
+      {stock.loading ? (
+        <Spinner />
+      ) : (
+        <>
+          {(stock.data || []).length === 0 && (
+            <Alert kind="warn">
+              No saved items yet — pick <strong>➕ New item…</strong> in a row below to create your first one as you buy it.
+            </Alert>
+          )}
+
+          <div className="table-wrap">
+            <table className="pf-table">
+              <thead>
+                <tr>
+                  <th style={{ minWidth: 240 }}>Item</th>
+                  <th className="num" style={{ width: 110 }}>Quantity</th>
+                  <th style={{ width: 90 }}>Unit</th>
+                  <th className="num" style={{ width: 130 }}>Price / unit</th>
+                  <th className="num" style={{ width: 120 }}>Line total</th>
+                  <th style={{ width: 40 }}></th>
+                </tr>
+              </thead>
+              <tbody>
+                {lines.map((l, i) => {
+                  const isNew = l.stock_item_id === '__new__';
+                  const si = stockMap[l.stock_item_id];
+                  const differs = si && l.unit_code !== si.unit_code;
+                  const lt = lineTotal(l);
+                  return (
+                    <tr key={i}>
+                      <td>
+                        {isNew ? (
+                          <div className="pf-newitem">
+                            <input
+                              autoFocus
+                              placeholder="New item name — e.g. Burger Box"
+                              value={l.newName}
+                              onChange={(e) => setLine(i, { newName: e.target.value })}
+                            />
+                            <select value={l.kind} onChange={(e) => setLine(i, { kind: e.target.value })}>
+                              {KIND_OPTIONS.map((k) => <option key={k.value} value={k.value}>{k.label}</option>)}
+                            </select>
+                            <button type="button" className="link-btn" onClick={() => setLine(i, { stock_item_id: '', newName: '' })}>
+                              ← existing
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="pf-pick">
+                            <select value={l.stock_item_id} onChange={(e) => pickItem(i, e.target.value)}>
+                              <option value="">Select item…</option>
+                              {itemGroups.map((g) => (
+                                <optgroup key={g.kind} label={g.label}>
+                                  {g.rows.map((s) => (
+                                    <option key={s.id} value={s.id}>{s.name}</option>
+                                  ))}
+                                </optgroup>
+                              ))}
+                            </select>
+                            <button type="button" className="btn sm" onClick={() => pickItem(i, '__new__')}>+ New</button>
+                          </div>
+                        )}
+                        {(differs || (isNew && l.kind === 'packaging')) && (
+                          <div className="muted" style={{ fontSize: 11, marginTop: 4 }}>
+                            {isNew && l.kind === 'packaging'
+                              ? "New packaging — you'll choose which dishes use it next"
+                              : `Stored in ${si.unit_code} — converted automatically`}
+                          </div>
+                        )}
+                      </td>
+                      <td className="num">
+                        <input type="number" min="0" step="0.001" placeholder="0" value={l.qty}
+                          onChange={(e) => setLine(i, { qty: e.target.value })} />
+                      </td>
+                      <td>
+                        <select value={l.unit_code} onChange={(e) => setLine(i, { unit_code: e.target.value })}>
+                          {unitsForLine(l).map((u) => <option key={u} value={u}>{u}</option>)}
+                        </select>
+                      </td>
+                      <td className="num">
+                        <input type="number" min="0" step="0.01" placeholder="0.00" value={l.unit_price}
+                          onChange={(e) => setLine(i, { unit_price: e.target.value })} />
+                      </td>
+                      <td className="num">{lt > 0 ? money(lt, currency) : '—'}</td>
+                      <td className="right">
+                        <button className="pline-x" onClick={() => removeLine(i)} disabled={lines.length === 1}
+                          title="Remove item" aria-label="Remove item">✕</button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          <button className="add-line" onClick={addLine}>+ Add another item</button>
+
+          <div className="buy-total">
+            <span>Total</span>
+            <span className="bt-amt">{money(total, currency)}</span>
+          </div>
+
+          <div className="btn-row mt" style={{ justifyContent: 'flex-end' }}>
+            <button className="btn" disabled={busy || !valid} onClick={() => save(false)}>Save for later</button>
+            <button className="btn primary" disabled={busy || !valid} onClick={() => save(true)}>
+              {busy ? 'Saving…' : `Add to stock · ${money(total, currency)}`}
+            </button>
+          </div>
+        </>
+      )}
+    </div>
   );
 }
 
@@ -213,281 +464,6 @@ function PurchaseDetailModal({ id, currency, onClose }) {
           <div className="buy-total">
             <span>Total</span>
             <span className="bt-amt">{money(p.total, currency)}</span>
-          </div>
-        </>
-      )}
-    </Modal>
-  );
-}
-
-const EMPTY_LINE = { stock_item_id: '', newName: '', kind: 'ingredient', qty: '', unit_code: 'pcs', unit_price: '' };
-
-function NewPurchaseModal({ onClose, onCreated, currency }) {
-  const stock = useFetch('/stock-items?limit=300&is_active=true', []);
-  const suppliers = useFetch('/suppliers', []);
-  const units = useFetch('/units', []);
-  const [head, setHead] = useState({ supplier_id: '', invoice_no: '' });
-  const [lines, setLines] = useState([{ ...EMPTY_LINE }]);
-  const [error, setError] = useState(null);
-  const [busy, setBusy] = useState(false);
-
-  const stockMap = useMemo(
-    () => Object.fromEntries((stock.data || []).map((s) => [s.id, s])),
-    [stock.data]
-  );
-  const unitMap = useMemo(
-    () => Object.fromEntries((units.data || []).map((u) => [u.code, u])),
-    [units.data]
-  );
-  // Stock items grouped by type for the picker (food ingredients, then boxes…).
-  const itemGroups = useMemo(() => {
-    const by = Object.fromEntries(KIND_ORDER.map((k) => [k, []]));
-    for (const s of stock.data || []) (by[s.kind] || by.other).push(s);
-    return KIND_ORDER.map((k) => ({ kind: k, label: KIND_LABELS[k], rows: by[k] || [] }))
-      .filter((g) => g.rows.length);
-  }, [stock.data]);
-
-  const allUnits = useMemo(() => {
-    const codes = (units.data || []).map((u) => u.code);
-    return codes.length ? codes : UNIT_FALLBACK;
-  }, [units.data]);
-
-  // Units a line may use. A new item can use any unit (that becomes how it is
-  // stored); for an existing item, only units sharing its base unit so posting
-  // converts cleanly (e.g. a kg item ← buy in g or kg).
-  function unitsForLine(l) {
-    if (l.stock_item_id === '__new__') return allUnits;
-    const si = stockMap[l.stock_item_id];
-    const base = si && unitMap[si.unit_code]?.base_code;
-    if (!base) return allUnits;
-    return (units.data || []).filter((u) => u.base_code === base).map((u) => u.code);
-  }
-
-  function setLine(i, patch) {
-    setLines((ls) => ls.map((l, idx) => (idx === i ? { ...l, ...patch } : l)));
-  }
-  // Picking an item defaults the unit to how that item is stored. Choosing
-  // "New item…" switches the line into create mode.
-  function pickItem(i, value) {
-    if (value === '__new__') {
-      setLine(i, { stock_item_id: '__new__', newName: '', kind: 'ingredient', unit_code: 'pcs' });
-      return;
-    }
-    const si = stockMap[value];
-    setLine(i, { stock_item_id: value, unit_code: si?.unit_code || 'pcs' });
-  }
-  const addLine = () => setLines((ls) => [...ls, { ...EMPTY_LINE }]);
-  const removeLine = (i) => setLines((ls) => (ls.length === 1 ? ls : ls.filter((_, idx) => idx !== i)));
-
-  const lineTotal = (l) => (Number(l.qty) || 0) * (Number(l.unit_price) || 0);
-  const total = lines.reduce((s, l) => s + lineTotal(l), 0);
-  const lineValid = (l) => {
-    const hasItem =
-      l.stock_item_id === '__new__' ? l.newName.trim() !== '' : l.stock_item_id !== '';
-    return hasItem && Number(l.qty) > 0 && l.unit_price !== '' && Number(l.unit_price) >= 0;
-  };
-  const valid = lines.length > 0 && lines.every(lineValid);
-
-  async function save(thenPost) {
-    setError(null);
-    setBusy(true);
-    try {
-      // Create any brand-new items first, reusing one by name if it already
-      // exists (a first-time user often types a name that is already there, or
-      // the same new name on two lines).
-      const createdByName = new Map();
-      const newPackaging = []; // brand-new takeaway kits → ask which dishes use them
-      const resolved = [];
-      for (const l of lines) {
-        let stockItemId = l.stock_item_id;
-        if (l.stock_item_id === '__new__') {
-          const name = l.newName.trim();
-          const key = name.toLowerCase();
-          const existing = (stock.data || []).find((s) => s.name.trim().toLowerCase() === key);
-          if (existing) stockItemId = existing.id;
-          else if (createdByName.has(key)) stockItemId = createdByName.get(key);
-          else {
-            const kind = l.kind || 'ingredient';
-            const made = await http.post('/stock-items', { name, unit_code: l.unit_code, kind });
-            stockItemId = made.id;
-            createdByName.set(key, made.id);
-            if (kind === 'packaging') newPackaging.push({ id: made.id, name: made.name });
-          }
-        }
-        resolved.push({
-          stock_item_id: stockItemId,
-          qty: Number(l.qty),
-          unit_code: l.unit_code,
-          unit_price: Number(l.unit_price),
-        });
-      }
-
-      const created = await http.post('/purchases', {
-        supplier_id: head.supplier_id || null,
-        invoice_no: head.invoice_no || null,
-        lines: resolved,
-      });
-      if (thenPost) await http.post(`/purchases/${created.id}/post`);
-      onCreated(newPackaging);
-    } catch (e) {
-      setError(e.friendlyMessage);
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Modal
-      title="New purchase"
-      onClose={onClose}
-      footer={
-        <>
-          <button className="btn" onClick={onClose}>Cancel</button>
-          <button className="btn" disabled={busy || !valid} onClick={() => save(false)}>
-            Save for later
-          </button>
-          <button className="btn primary" disabled={busy || !valid} onClick={() => save(true)}>
-            {busy ? 'Saving…' : `Add to stock · ${money(total, currency)}`}
-          </button>
-        </>
-      }
-    >
-      <Alert>{error}</Alert>
-
-      <p className="muted" style={{ marginTop: 0, fontSize: 13 }}>
-        List what you bought, then <strong>Add to stock</strong> to update quantities and costs.
-      </p>
-
-      <div className="inline">
-        <Field label="Supplier (optional)">
-          <select value={head.supplier_id} onChange={(e) => setHead({ ...head, supplier_id: e.target.value })}>
-            <option value="">—</option>
-            {suppliers.data?.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-          </select>
-        </Field>
-        <Field label="Invoice # (optional)">
-          <input value={head.invoice_no} onChange={(e) => setHead({ ...head, invoice_no: e.target.value })} />
-        </Field>
-      </div>
-
-      <label style={{ display: 'block', fontWeight: 600, margin: '6px 0 8px' }}>What did you buy?</label>
-
-      {stock.loading ? (
-        <Spinner />
-      ) : (
-        <>
-          {(stock.data || []).length === 0 && (
-            <Alert kind="warn">
-              No saved items yet — pick <strong>➕ New item…</strong> in the list below to create your first one as you buy it.
-            </Alert>
-          )}
-          {lines.map((l, i) => {
-            const isNew = l.stock_item_id === '__new__';
-            const si = stockMap[l.stock_item_id];
-            const differs = si && l.unit_code !== si.unit_code;
-            const lt = lineTotal(l);
-            return (
-              <div key={i} className="pline">
-                <div className="pline-top">
-                  <span className="pline-no">Item {i + 1}</span>
-                  <button
-                    className="pline-x"
-                    onClick={() => removeLine(i)}
-                    disabled={lines.length === 1}
-                    title="Remove item"
-                    aria-label="Remove item"
-                  >
-                    ✕
-                  </button>
-                </div>
-
-                {isNew ? (
-                  <>
-                    <input
-                      autoFocus
-                      placeholder="New item name — e.g. Burger Box"
-                      value={l.newName}
-                      onChange={(e) => setLine(i, { newName: e.target.value })}
-                    />
-                    <div className="new-item-row">
-                      <div className="field" style={{ marginBottom: 0, flex: 1 }}>
-                        <label>Type</label>
-                        <select value={l.kind} onChange={(e) => setLine(i, { kind: e.target.value })}>
-                          {KIND_OPTIONS.map((k) => <option key={k.value} value={k.value}>{k.label}</option>)}
-                        </select>
-                      </div>
-                      <button
-                        type="button"
-                        className="link-btn"
-                        onClick={() => setLine(i, { stock_item_id: '', newName: '' })}
-                      >
-                        ← Choose existing item
-                      </button>
-                    </div>
-                  </>
-                ) : (
-                  <div className="pick-row">
-                    <select value={l.stock_item_id} onChange={(e) => pickItem(i, e.target.value)}>
-                      <option value="">Select item…</option>
-                      {itemGroups.map((g) => (
-                        <optgroup key={g.kind} label={g.label}>
-                          {g.rows.map((s) => (
-                            <option key={s.id} value={s.id}>{s.name}</option>
-                          ))}
-                        </optgroup>
-                      ))}
-                    </select>
-                    <button type="button" className="btn" onClick={() => pickItem(i, '__new__')}>
-                      + New
-                    </button>
-                  </div>
-                )}
-
-                <div className="buy-fields">
-                  <Field label="Quantity">
-                    <input
-                      type="number" min="0" step="0.001" placeholder="0"
-                      value={l.qty}
-                      onChange={(e) => setLine(i, { qty: e.target.value })}
-                    />
-                  </Field>
-                  <Field label="Unit">
-                    <select value={l.unit_code} onChange={(e) => setLine(i, { unit_code: e.target.value })}>
-                      {unitsForLine(l).map((u) => <option key={u} value={u}>{u}</option>)}
-                    </select>
-                  </Field>
-                  <div className="field price-field">
-                    <label>Price / {l.unit_code}</label>
-                    <input
-                      type="number" min="0" step="0.01" placeholder="0.00"
-                      value={l.unit_price}
-                      onChange={(e) => setLine(i, { unit_price: e.target.value })}
-                    />
-                  </div>
-                </div>
-
-                {(lt > 0 || differs || isNew) && (
-                  <div className="buy-foot">
-                    <span className="muted">
-                      {isNew && l.kind === 'packaging'
-                        ? "New packaging — you'll choose which dishes use it next"
-                        : isNew
-                        ? 'New item — added to your stock list'
-                        : differs
-                        ? `Stored in ${si.unit_code} — converted automatically`
-                        : ' '}
-                    </span>
-                    {lt > 0 && <span className="lt">{money(lt, currency)}</span>}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-
-          <button className="add-line" onClick={addLine}>+ Add another item</button>
-
-          <div className="buy-total">
-            <span>Total</span>
-            <span className="bt-amt">{money(total, currency)}</span>
           </div>
         </>
       )}
