@@ -88,31 +88,54 @@ exports.handleWebhook = asyncHandler(async (req, res) => {
       console.log(`[Webhook] Current user: ${process.env.USER}`);
       console.log(`[Webhook] Current working directory: ${process.cwd()}`);
 
-      // Execute deploy script asynchronously with proper error handling
-      exec(`bash ${deployScript} 2>&1`, { 
-        cwd: path.resolve(__dirname, '../../../..'),
-        env: process.env 
-      }, (error, stdout, stderr) => {
-        if (error) {
-          console.error(`[Webhook] Deployment error: ${error.message}`);
-          console.error(`[Webhook] Exit code: ${error.code}`);
-          console.error(`[Webhook] stderr: ${stderr}`);
-          console.error(`[Webhook] stdout: ${stdout}`);
-          return;
-        }
-        console.log(`[Webhook] Deployment completed successfully!`);
-        console.log(`[Webhook] Deployment output:\n${stdout}`);
-        if (stderr) {
-          console.log(`[Webhook] Deployment stderr:\n${stderr}`);
-        }
-      });
-
-      return res.json({
+      // Respond immediately so GitHub doesn't timeout
+      res.json({
         status: 'ok',
         message: 'Deployment triggered for main branch',
         ref,
         repo,
       });
+
+      // Execute deploy script asynchronously with proper error handling
+      // Using spawn instead of exec for better output streaming
+      const { spawn } = require('child_process');
+      const deployProcess = spawn('bash', [deployScript], {
+        cwd: path.resolve(__dirname, '../../../..'),
+        env: process.env,
+        stdio: 'pipe'
+      });
+
+      let deployOutput = '';
+      let deployErrors = '';
+
+      deployProcess.stdout.on('data', (data) => {
+        const output = data.toString();
+        deployOutput += output;
+        console.log(`[Webhook] ${output.trim()}`);
+      });
+
+      deployProcess.stderr.on('data', (data) => {
+        const error = data.toString();
+        deployErrors += error;
+        console.error(`[Webhook] ${error.trim()}`);
+      });
+
+      deployProcess.on('close', (code) => {
+        if (code === 0) {
+          console.log(`[Webhook] ✅ Deployment completed successfully!`);
+          console.log(`[Webhook] Full output:\n${deployOutput}`);
+        } else {
+          console.error(`[Webhook] ❌ Deployment failed with exit code ${code}`);
+          console.error(`[Webhook] Errors:\n${deployErrors}`);
+          console.error(`[Webhook] Output:\n${deployOutput}`);
+        }
+      });
+
+      deployProcess.on('error', (error) => {
+        console.error(`[Webhook] Failed to start deployment: ${error.message}`);
+      });
+
+      return;
     } else {
       console.log(`[Webhook] Ignoring push to ${ref} (not main)`);
       return res.json({
