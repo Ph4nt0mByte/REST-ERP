@@ -3,7 +3,9 @@ import { useFetch } from '../hooks/useFetch';
 import { http } from '../lib/api';
 import { Spinner, Alert, Empty, Modal, Field } from '../components/ui';
 import LowStockBanner from '../components/LowStockBanner';
+import MeasureInput from '../components/MeasureInput';
 import { money, num } from '../lib/format';
+import { UNIT_CODES, measureBetween, storedMeasure, shownMeasure, toStockQty } from '../lib/units';
 import { useAuth } from '../context/AuthContext';
 
 export default function Menu() {
@@ -43,7 +45,7 @@ export default function Menu() {
           <Alert>{items.error}</Alert>
         ) : items.data?.length ? (
           <div className="table-wrap">
-          <table>
+          <table className="stack">
             <thead>
               <tr>
                 <th>Name</th>
@@ -64,22 +66,22 @@ export default function Menu() {
                 const pct = c?.food_cost_percent;
                 return (
                   <tr key={m.id}>
-                    <td>
+                    <td data-label="Name">
                       {missingRecipe && <span className="dot-missing" title="No recipe set yet" />}
                       {m.name}
                     </td>
-                    <td className="muted">{catName(m.category_id)}</td>
-                    <td className="num">{money(m.price, currency)}</td>
-                    <td className="num">
+                    <td data-label="Category" className="muted">{catName(m.category_id)}</td>
+                    <td data-label="Price" className="num">{money(m.price, currency)}</td>
+                    <td data-label="Recipe cost" className="num">
                       {hasRecipe
                         ? money(c.recipe_cost, currency)
                         : <span className="badge missing">No recipe</span>}
                     </td>
-                    <td className="num" style={pctStyle(pct)}>
+                    <td data-label="Food cost %" className="num" style={pctStyle(pct)}>
                       {pct != null ? `${num(pct, 1)}%` : '—'}
                     </td>
-                    <td><StockStatus a={availOf(m.id)} loading={avail.loading} /></td>
-                    <td>{m.is_available ? 'Yes' : 'No'}</td>
+                    <td data-label="Stock"><StockStatus a={availOf(m.id)} loading={avail.loading} /></td>
+                    <td data-label="Available">{m.is_available ? 'Yes' : 'No'}</td>
                     <td className="right">
                       <button className="btn sm" onClick={() => setEditing(m)}>Edit</button>
                     </td>
@@ -361,25 +363,18 @@ function Stepper({ step, savedId, onGo }) {
 
 /**
  * Ingredients / recipe for one menu item. Each line = one stock item + how much
- * it uses, in any unit sharing the stock item's base (e.g. grams for a kg item).
+ * it uses, in any unit (grams or pieces of a kg item).
  * Whatever is listed here is deducted from stock automatically each time the
  * menu item is ordered. New ingredients can be created inline. The cost shown
  * is a CLOSE REFERENCE from the ingredient's average purchase cost.
  */
 const RecipeEditor = forwardRef(function RecipeEditor({ menuItemId, price, currency }, ref) {
-  const UNIT_CODES = ['g', 'kg', 'ml', 'l', 'pcs'];
-
   const lines = useFetch(`/recipes?menu_item_id=${menuItemId}`, [menuItemId]);
   const stock = useFetch('/stock-items?limit=300&is_active=true', []);
-  const units = useFetch('/units', []);
 
   // Ingredients created inline during this session, shown immediately.
   const [extraStock, setExtraStock] = useState([]);
 
-  const unitMap = useMemo(
-    () => Object.fromEntries((units.data || []).map((u) => [u.code, u])),
-    [units.data]
-  );
   const allStock = useMemo(() => {
     const seen = new Set();
     return [...(stock.data || []), ...extraStock].filter((s) => !seen.has(s.id) && seen.add(s.id));
@@ -393,28 +388,25 @@ const RecipeEditor = forwardRef(function RecipeEditor({ menuItemId, price, curre
   const [busy, setBusy] = useState(false);
   const pkgRef = useRef(null);
 
-  // Units a line may use: only those sharing the stock item's base unit, so the
-  // amount always converts cleanly (grams↔kg, ml↔litre, pcs).
-  function unitOptions(stockItemId) {
-    const si = stockMap[stockItemId];
-    const base = si && unitMap[si.unit_code]?.base_code;
-    if (!base) return UNIT_CODES;
-    return (units.data || []).filter((u) => u.base_code === base).map((u) => u.code);
-  }
+  // Any unit can be used. When it is of another kind than the stock unit (pcs of
+  // a kg item), the item's piece weight links the two; `measureText` is what the
+  // user typed for it on the draft row (undefined = untouched).
+  const [measureText, setMeasureText] = useState(undefined);
+  const draftItem = stockMap[draft.stock_item_id];
+  const draftMeasure = draftItem ? measureBetween(draft.unit_code, draftItem.unit_code) : null;
+  const measureReady = !draftMeasure || Number(measureText ?? shownMeasure(draftItem, draftMeasure)) > 0;
 
   function estLineCost(line) {
     const si = stockMap[line.stock_item_id];
-    const fu = unitMap[line.unit_code];
-    const su = si && unitMap[si.unit_code];
-    if (!si || !fu || !su || fu.base_code !== su.base_code) return null;
-    const qtyInStockUnit = (Number(line.qty) * Number(fu.to_base_factor)) / Number(su.to_base_factor);
-    return qtyInStockUnit * Number(si.avg_unit_cost);
+    const qty = si ? toStockQty(si, line.qty, line.unit_code) : null;
+    return qty === null ? null : qty * Number(si.avg_unit_cost);
   }
 
   const totalCost = (lines.data || []).reduce((sum, l) => sum + (estLineCost(l) || 0), 0);
   const foodPct = price > 0 ? (totalCost / price) * 100 : null;
 
   function pickIngredient(val) {
+    setMeasureText(undefined);
     if (val === '__new__') {
       setDraft({ ...draft, stock_item_id: '__new__', newName: '' });
       return;
@@ -433,6 +425,10 @@ const RecipeEditor = forwardRef(function RecipeEditor({ menuItemId, price, curre
     const name = draft.newName.trim();
     if (isNewIngredient && !name) return false;
     if (!draft.stock_item_id || draft.qty === '' || !draft.unit_code) return false;
+    if (!measureReady) {
+      setError(`Fill in “${draftMeasure.label}” so ${draftItem.name} can be converted.`);
+      return false;
+    }
     setError(null);
     setBusy(true);
     try {
@@ -465,6 +461,13 @@ const RecipeEditor = forwardRef(function RecipeEditor({ menuItemId, price, curre
         return false;
       }
 
+      if (draftMeasure && measureText !== undefined && measureText !== shownMeasure(draftItem, draftMeasure)) {
+        await http.patch(`/stock-items/${stockItemId}`, {
+          [draftMeasure.field]: storedMeasure(measureText, draftMeasure),
+        });
+        stock.reload();
+      }
+
       await http.post('/recipes', {
         menu_item_id: menuItemId,
         stock_item_id: stockItemId,
@@ -472,6 +475,7 @@ const RecipeEditor = forwardRef(function RecipeEditor({ menuItemId, price, curre
         unit_code: draft.unit_code,
       });
       setDraft({ stock_item_id: '', newName: '', qty: '', unit_code: 'g' });
+      setMeasureText(undefined);
       lines.reload();
       return true;
     } catch (e) {
@@ -520,13 +524,13 @@ const RecipeEditor = forwardRef(function RecipeEditor({ menuItemId, price, curre
     }
   }
 
-  if (stock.loading || units.loading) return <Spinner />;
-
-  const draftUnits = draft.stock_item_id ? unitOptions(draft.stock_item_id) : UNIT_CODES;
+  // Only the first load: a reload must not unmount the packaging section below,
+  // which may hold a half-filled row.
+  if (stock.loading && !stock.data) return <Spinner />;
 
   return (
     <>
-      <Alert>{stock.error || units.error}</Alert>
+      <Alert>{stock.error}</Alert>
 
       <div className="section-title">🍽 Food ingredients</div>
       <p className="muted" style={{ margin: '0 0 10px', fontSize: 13 }}>
@@ -603,8 +607,8 @@ const RecipeEditor = forwardRef(function RecipeEditor({ menuItemId, price, curre
               onChange={(e) => setDraft({ ...draft, qty: e.target.value })} />
           </Field>
           <Field label="Unit">
-            <select value={draft.unit_code} onChange={(e) => setDraft({ ...draft, unit_code: e.target.value })}>
-              {draftUnits.map((u) => (
+            <select value={draft.unit_code} onChange={(e) => { setMeasureText(undefined); setDraft({ ...draft, unit_code: e.target.value }); }}>
+              {UNIT_CODES.map((u) => (
                 <option key={u} value={u}>{u}</option>
               ))}
             </select>
@@ -617,6 +621,10 @@ const RecipeEditor = forwardRef(function RecipeEditor({ menuItemId, price, curre
             {busy ? 'Adding…' : '+ Add'}
           </button>
         </div>
+
+        {draftMeasure && (
+          <MeasureInput item={draftItem} measure={draftMeasure} value={measureText} onChange={setMeasureText} />
+        )}
 
         {isNewIngredient && (
           <button

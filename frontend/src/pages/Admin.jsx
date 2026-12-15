@@ -49,7 +49,7 @@ export default function Admin() {
           <Alert>{restaurants.error}</Alert>
         ) : restaurants.data?.length ? (
           <div className="table-wrap" style={{ marginTop: 12 }}>
-            <table>
+            <table className="stack">
               <thead>
                 <tr>
                   <th>Restaurant</th>
@@ -64,17 +64,17 @@ export default function Admin() {
               <tbody>
                 {restaurants.data.map((r) => (
                   <tr key={r.id}>
-                    <td><strong>{r.name}</strong></td>
-                    <td className="muted">
+                    <td data-label="Restaurant"><strong>{r.name}</strong></td>
+                    <td data-label="Owner" className="muted">
                       {r.owner_name || '—'}
                       {(r.owner_email || r.owner_phone) && (
                         <div style={{ fontSize: 12 }}>{r.owner_email || r.owner_phone}</div>
                       )}
                     </td>
-                    <td className="num">{r.member_count}</td>
-                    <td>{r.currency}</td>
-                    <td className="muted">{date(r.created_at)}</td>
-                    <td>
+                    <td data-label="Members" className="num">{r.member_count}</td>
+                    <td data-label="Currency">{r.currency}</td>
+                    <td data-label="Created" className="muted">{date(r.created_at)}</td>
+                    <td data-label="Status">
                       {r.is_active
                         ? <span className="badge completed">active</span>
                         : <span className="badge cancelled">disabled</span>}

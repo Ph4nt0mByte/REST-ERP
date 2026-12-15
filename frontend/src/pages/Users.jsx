@@ -68,7 +68,7 @@ function Logins() {
         <Spinner />
       ) : members.data?.length ? (
         <div className="table-wrap" style={{ marginTop: 12 }}>
-          <table>
+          <table className="stack">
             <thead>
               <tr>
                 <th>Name</th>
@@ -83,9 +83,9 @@ function Logins() {
                 const isOwner = m.role === 'owner';
                 return (
                   <tr key={m.user_id}>
-                    <td>{m.full_name}{isMe && <span className="muted"> (you)</span>}</td>
-                    <td className="muted">{m.email || m.phone || '—'}</td>
-                    <td>
+                    <td data-label="Name">{m.full_name}{isMe && <span className="muted"> (you)</span>}</td>
+                    <td data-label="Email / phone" className="muted">{m.email || m.phone || '—'}</td>
+                    <td data-label="Role">
                       {isOwner || isMe ? (
                         <span className="badge gray">{m.role}</span>
                       ) : (
@@ -360,7 +360,7 @@ function Waitresses() {
         <Spinner />
       ) : staff.data?.length ? (
         <div className="table-wrap" style={{ marginTop: 12 }}>
-          <table>
+          <table className="stack">
             <thead>
               <tr>
                 <th>Name</th>
@@ -372,9 +372,9 @@ function Waitresses() {
             <tbody>
               {staff.data.map((s) => (
                 <tr key={s.id}>
-                  <td>{s.full_name}</td>
-                  <td className="muted">{s.position || 'Waiter'}</td>
-                  <td className="muted">{s.phone || '—'}</td>
+                  <td data-label="Name">{s.full_name}</td>
+                  <td data-label="Position" className="muted">{s.position || 'Waiter'}</td>
+                  <td data-label="Phone" className="muted">{s.phone || '—'}</td>
                   <td className="right">
                     <div className="btn-row" style={{ justifyContent: 'flex-end' }}>
                       <button className="btn sm" onClick={() => setEditing(s)}>Edit</button>

@@ -92,15 +92,17 @@ export default function Layout() {
 // Minimal shell for the platform super-admin (no restaurant context needed).
 export function AdminLayout() {
   const { user, restaurants, logout } = useAuth();
+  const [navOpen, setNavOpen] = useState(false);
   return (
-    <div className="app-shell">
+    <div className={`app-shell${navOpen ? ' nav-open' : ''}`}>
+      <div className="sidebar-backdrop" onClick={() => setNavOpen(false)} />
       <aside className="sidebar">
         <div className="brand">
           <span className="dot" />
           ERP · Admin
         </div>
         <nav>
-          <NavLink to="/admin" end>Restaurants</NavLink>
+          <NavLink to="/admin" end onClick={() => setNavOpen(false)}>Restaurants</NavLink>
           {restaurants.length > 0 && (
             <Link to="/" className="nav-admin">↩ Open app</Link>
           )}
@@ -116,6 +118,9 @@ export function AdminLayout() {
       <div className="main">
         <header className="topbar">
           <div className="topbar-left">
+            <button className="hamburger" aria-label="Open menu" onClick={() => setNavOpen((v) => !v)}>
+              <span />
+            </button>
             <h1>Platform admin</h1>
           </div>
         </header>

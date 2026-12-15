@@ -83,7 +83,7 @@ router.get(
                   si.name AS ing_name,
                   si.current_qty::float AS current_qty,
                   si.min_qty::float     AS min_qty,
-                  (convert_qty(rl.qty, rl.unit_code, si.unit_code)
+                  (to_stock_qty(si, rl.qty, rl.unit_code)
                      * (1 + rl.waste_percent / 100))::float AS need
              FROM menu_items mi
              JOIN recipe_lines rl ON rl.menu_item_id = mi.id
@@ -135,7 +135,7 @@ router.get(
         await c.query(
           `SELECT mi.id AS menu_item_id, si.name AS ing_name,
                   si.current_qty::float AS current_qty, si.min_qty::float AS min_qty,
-                  (convert_qty(rl.qty, rl.unit_code, si.unit_code)
+                  (to_stock_qty(si, rl.qty, rl.unit_code)
                      * (1 + rl.waste_percent / 100))::float AS need
              FROM menu_items mi
              JOIN recipe_lines rl ON rl.menu_item_id = mi.id

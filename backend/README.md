@@ -146,6 +146,16 @@ All routes below require **token + `X-Restaurant-Id`**.
 ### Reference
 - `GET /api/units`
 
+### Unit conversion
+Stock is kept in one unit per item, but purchases and recipes may use any unit.
+kg↔g and l↔ml are fixed; the rest comes from three values on the stock item:
+`grams_per_piece`, `ml_per_piece` and `grams_per_ml`. Common ingredients get a
+general estimate by name (table `general_measures`, weights as bought: with peel
+and shell). A value sent through the API is the restaurant's own and always wins;
+send `null` to go back to the estimate. If a value is missing, the purchase or
+recipe line is refused with a message instead of being guessed. All conversion
+goes through the database function `to_stock_qty()`.
+
 ### Stock
 - `GET/POST /api/stock-categories`, `GET/PATCH/DELETE …/:id`
 - `GET/POST /api/stock-items` (filters: `category_id`, `kind`, `is_active`), `GET/PATCH/DELETE …/:id`

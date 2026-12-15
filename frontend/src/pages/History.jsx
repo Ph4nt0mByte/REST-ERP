@@ -55,7 +55,7 @@ export default function History() {
         ) : rows.length ? (
           <>
             <div className="table-wrap">
-              <table>
+              <table className="stack">
                 <thead>
                   <tr>
                     <th>Date</th>
@@ -70,13 +70,13 @@ export default function History() {
                 <tbody>
                   {rows.map((o) => (
                     <tr key={o.id} style={{ cursor: 'pointer' }} onClick={() => setOpenId(o.id)}>
-                      <td className="muted">{dateTime(o.created_at)}</td>
-                      <td>#{o.ticket_no}</td>
-                      <td>{o.order_type.replace('_', ' ')}</td>
-                      <td>{o.customer_name || (o.table_id ? tableLabel(tables.data, o.table_id) : '—')}</td>
-                      <td className="muted">{o.waiter_id ? staffMap[o.waiter_id] || '—' : '—'}</td>
-                      <td><Badge status={o.status} /></td>
-                      <td className="num">{money(o.total, currency)}</td>
+                      <td data-label="Date" className="muted">{dateTime(o.created_at)}</td>
+                      <td data-label="#">#{o.ticket_no}</td>
+                      <td data-label="Type">{o.order_type.replace('_', ' ')}</td>
+                      <td data-label="Customer / Table">{o.customer_name || (o.table_id ? tableLabel(tables.data, o.table_id) : '—')}</td>
+                      <td data-label="Served by" className="muted">{o.waiter_id ? staffMap[o.waiter_id] || '—' : '—'}</td>
+                      <td data-label="Status"><Badge status={o.status} /></td>
+                      <td data-label="Total" className="num">{money(o.total, currency)}</td>
                     </tr>
                   ))}
                 </tbody>

@@ -112,8 +112,7 @@ a { color: inherit; text-decoration: none; }
 .grid.cols-2 { grid-template-columns: repeat(2, 1fr); }
 .grid.cols-3 { grid-template-columns: repeat(3, 1fr); }
 .grid.cols-4 { grid-template-columns: repeat(4, 1fr); }
-@media (max-width: 900px) { .grid.cols-3, .grid.cols-4 { grid-template-columns: repeat(2, 1fr); } }
-@media (max-width: 600px) { .grid { grid-template-columns: 1fr !important; } }
+.grid > * { min-width: 0; }   /* lets a wide table scroll instead of stretching the page */
 
 .stat { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; box-shadow: var(--shadow); }
 .stat .label { color: var(--text-muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
@@ -124,7 +123,7 @@ table { width: 100%; border-collapse: collapse; }
 th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); }
 th { font-size: 12px; text-transform: uppercase; letter-spacing: .03em; color: var(--text-muted); font-weight: 600; white-space: nowrap; }
 tbody tr:hover { background: #fafbfc; }
-td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 /* ---------- Buttons ---------- */
 .btn {
@@ -309,57 +308,6 @@ input:focus, select:focus, textarea:focus { outline: 2px solid rgba(232,80,46,.2
 .choice .ch-sub { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
 .choice.active .ch-sub { color: var(--primary); }
 
-/* ================================================================== */
-/* Tablet                                                             */
-/* ================================================================== */
-@media (max-width: 1024px) {
-  .content { padding: 20px; }
-}
-
-/* ================================================================== */
-/* Mobile — drawer navigation + stacked layouts                       */
-/* ================================================================== */
-@media (max-width: 768px) {
-  .hamburger { display: inline-flex; }
-
-  .sidebar {
-    position: fixed; top: 0; left: 0; height: 100vh; height: 100dvh;
-    transform: translateX(-100%); transition: transform .25s ease;
-    box-shadow: 0 10px 40px rgba(0,0,0,.4);
-  }
-  .app-shell.nav-open .sidebar { transform: translateX(0); }
-  .app-shell.nav-open .sidebar-backdrop { opacity: 1; pointer-events: auto; }
-
-  .topbar { padding: 0 16px; }
-  .topbar h1 { font-size: 16px; }
-  .topbar .rest-select { width: 160px; }
-
-  .content { padding: 16px; }
-
-  .card { padding: 16px; }
-
-  /* Keep card headers readable: title + action can wrap */
-  .card > .flex.between { flex-wrap: wrap; gap: 10px; }
-
-  .modal-overlay { padding: 0; align-items: flex-end; }
-  .modal {
-    max-width: 100%; max-height: 92vh; max-height: 92dvh;
-    border-radius: 16px 16px 0 0; padding: 20px;
-  }
-
-  /* Stacked form rows so controls never overflow */
-  .inline { flex-direction: column; align-items: stretch; gap: 12px; }
-  .inline > * { width: 100% !important; flex: none !important; }
-
-  /* Prevent iOS auto-zoom on focus */
-  input, select, textarea { font-size: 16px; }
-}
-
-@media (max-width: 420px) {
-  .table-chip { flex: 1 1 calc(50% - 10px); min-width: 0; }
-  .btn-row .btn { flex: 1 1 auto; }
-}
-
 /* ---- Dashboard / Purchases tabs + headline stats (added) ---- */
 .range-tabs { display: inline-flex; flex-wrap: wrap; gap: 4px; background: #eef0f2; border-radius: 10px; padding: 4px; margin-bottom: 16px; }
 .range-tab {
@@ -420,8 +368,6 @@ input:focus, select:focus, textarea:focus { outline: 2px solid rgba(232,80,46,.2
 .menu-row:last-child { border-bottom: none; }
 .avail-tag.incart { background: #e0e7ff; color: #3730a3; }
 
-@media (max-width: 600px) { .menu-browser-list { max-height: 40vh; } }
-
 /* ---- Inline purchase registration table (added) ---- */
 .pf-table td, .pf-table th { vertical-align: top; }
 .pf-table td { padding-top: 10px; padding-bottom: 10px; }
@@ -431,3 +377,119 @@ input:focus, select:focus, textarea:focus { outline: 2px solid rgba(232,80,46,.2
 .pf-newitem { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .pf-newitem input { flex: 2; min-width: 150px; }
 .pf-newitem select { flex: 1; min-width: 130px; width: auto; }
+
+/* ---- "1 pc ≈ 180 g" unit link ---- */
+.measure { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 8px; font-size: 13px; }
+.measure input, .pf-table .measure input { width: 90px; padding: 5px 8px; }
+.measure input.needed { border-color: var(--red); }
+.measure .muted { font-size: 12px; }
+
+/* ================================================================== */
+/* Responsive. Keep this last so it wins over the rules above.         */
+/*   drawer menu: up to 1024px   card lists: up to 900px   phone: 640px */
+/* ================================================================== */
+@media (max-width: 1024px) {
+  /* The sidebar becomes a drawer, so pages get the full width */
+  .hamburger { display: inline-flex; width: 44px; height: 44px; }
+  .sidebar {
+    position: fixed; top: 0; left: 0; height: 100vh; height: 100dvh; max-width: 85vw;
+    transform: translateX(-100%); visibility: hidden;
+    transition: transform .25s ease, visibility .25s;
+    box-shadow: 0 10px 40px rgba(0,0,0,.4);
+  }
+  .app-shell.nav-open .sidebar { transform: translateX(0); visibility: visible; }
+  .app-shell.nav-open .sidebar-backdrop { opacity: 1; pointer-events: auto; }
+
+  .content { padding: 20px; max-width: none; }
+  .grid.cols-3 { grid-template-columns: repeat(3, 1fr); }
+  .grid.cols-4 { grid-template-columns: repeat(2, 1fr); }
+  .stat .value, .stat.big .value { font-size: 22px; overflow-wrap: anywhere; }
+
+  /* 16px stops iPhone / iPad zooming in when a field is tapped */
+  input, select, textarea { font-size: 16px; }
+
+  /* Finger-sized controls */
+  .btn, .range-tab, .link-btn { min-height: 44px; }
+  .btn.sm { min-width: 44px; }
+  .link-btn { display: inline-flex; align-items: center; }
+  .pline-x { min-width: 44px; min-height: 44px; }
+  .check-row { min-height: 44px; }
+  input[type='checkbox'] { width: 20px !important; height: 20px; flex-shrink: 0; }
+}
+
+@media (max-width: 900px) {
+  /* Lists: every row becomes a small card, two facts per line */
+  .stack thead, .pf-table thead { display: none; }
+  .stack, .pf-table, .pf-table tbody { display: block; }
+  .stack tbody { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .stack tr {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; align-content: start;
+    border: 1px solid var(--border); border-radius: 10px; padding: 12px;
+  }
+  .stack td { display: block; padding: 0; border: 0; min-width: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+  .stack td[data-label]::before, .pf-table td[data-label]::before {
+    content: attr(data-label); display: block; margin-bottom: 2px;
+    font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .03em; color: var(--text-muted);
+  }
+  /* The first cell is the row's title; the last, unlabelled one its buttons */
+  .stack td:first-child { grid-column: 1 / -1; font-weight: 700; font-size: 15px; color: var(--text); }
+  .stack td:first-child::before { display: none; }
+  .stack td:not([data-label]) { grid-column: 1 / -1; }
+  .stack td:not([data-label]):empty { display: none; }
+  .stack td .btn-row .btn, .stack td > .btn { flex: 1 1 auto; }
+  .stack td > .btn { width: 100%; }
+
+  /* Purchase form: item on its own line, then quantity, unit and price */
+  .pf-table tr {
+    position: relative; display: grid; grid-template-columns: 1fr 1fr 2fr; gap: 12px;
+    border: 1px solid var(--border); border-radius: 10px; padding: 12px; margin-bottom: 10px;
+  }
+  .pf-table tr, .pf-table tr:hover, .stack tr:hover { background: #fff; }
+  .pf-table td { display: block; padding: 0; border: 0; min-width: 0; text-align: left; }
+  .pf-table td[data-label='Item'] { grid-column: 1 / -1; }
+  .pf-table td:not([data-label]) { position: absolute; top: 0; right: 0; }
+  .pf-table td[data-label='Item']::before { margin-bottom: 10px; }
+  .pf-pick select { min-width: 0; }
+}
+
+@media (max-width: 640px) {
+  .topbar { padding: 0 12px; }
+  .topbar h1 { font-size: 16px; }
+  .content { padding: 12px; }
+  .card { padding: 14px; }
+
+  .grid { gap: 12px; }
+  .grid.cols-2, .grid.cols-3 { grid-template-columns: 1fr; }
+  .stat { padding: 14px; }
+  .grid.cols-4 .stat .value { font-size: 17px; }
+
+  /* Card headers: the title and its button wrap instead of squeezing */
+  .card > .flex.between { flex-wrap: wrap; gap: 10px; }
+  .inline { flex-direction: column; align-items: stretch; gap: 12px; }
+  .inline > * { width: 100% !important; flex: none !important; }
+  .inline .field:not(:last-child) { margin-bottom: 0; }
+  .inline .field input { width: 100% !important; }
+  .card > .flex.between > .inline { width: 100%; }
+  .modal td, .modal th { padding-left: 6px; padding-right: 6px; }
+
+  .range-tabs { display: flex; }
+  .range-tab { flex: 1 1 auto; padding: 7px 10px; }
+  .table-chip { flex: 1 1 calc(50% - 10px); min-width: 0; }
+
+  /* Dialogs: bottom sheets with the action buttons always in reach */
+  .modal-overlay { padding: 0; align-items: flex-end; }
+  .modal, .modal.lg {
+    max-width: 100%; max-height: 94vh; max-height: 94dvh;
+    border-radius: 16px 16px 0 0; padding: 16px;
+  }
+  .modal-footer {
+    position: sticky; bottom: -16px; margin: 16px -16px -16px; padding: 12px 16px;
+    background: #fff; border-top: 1px solid var(--border); z-index: 2;
+  }
+  .modal-footer .btn { flex: 1 1 auto; }
+  .menu-browser-list { max-height: 40vh; }
+
+  .stack tbody { grid-template-columns: 1fr; }
+  .pf-table tr { grid-template-columns: 1fr 1fr; }
+  .pf-table td[data-label='Price'] { grid-column: 1 / -1; }
+}

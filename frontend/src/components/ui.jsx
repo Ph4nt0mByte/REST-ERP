@@ -31,12 +31,12 @@ export function Modal({ title, onClose, children, footer, size }) {
       <div className={`modal${size ? ` ${size}` : ''}`} onMouseDown={(e) => e.stopPropagation()}>
         <div className="flex between items-center">
           <h3>{title}</h3>
-          <button className="btn sm" onClick={onClose}>
+          <button className="btn sm" aria-label="Close" onClick={onClose}>
             ✕
           </button>
         </div>
         {children}
-        {footer && <div className="btn-row mt">{footer}</div>}
+        {footer && <div className="btn-row mt modal-footer">{footer}</div>}
       </div>
     </div>
   );

@@ -5,9 +5,8 @@ import { Spinner, Alert, Empty, Modal, Field } from '../components/ui';
 import PackagingUsageModal from '../components/PackagingUsageModal';
 import LowStockBanner from '../components/LowStockBanner';
 import { money, num } from '../lib/format';
+import { UNIT_CODES, measuresForUnit, otherWay, shownMeasure, storedMeasure } from '../lib/units';
 import { useAuth } from '../context/AuthContext';
-
-const UNITS = ['kg', 'g', 'l', 'ml', 'pcs'];
 
 // Stock items are split by type. Food ingredients are listed on their own,
 // then takeaway packaging (a burger box is a box, not an ingredient), then the
@@ -81,7 +80,7 @@ export default function Stock() {
               {g.label} <span className="muted" style={{ fontWeight: 400 }}>· {g.rows.length}</span>
             </h3>
             <div className="table-wrap">
-              <table>
+              <table className="stack">
                 <thead>
                   <tr>
                     <th>Name</th>
@@ -94,14 +93,20 @@ export default function Stock() {
                 <tbody>
                   {g.rows.map((i) => {
                     const low = Number(i.current_qty) <= Number(i.min_qty);
+                    const other = otherWay(i);
                     return (
                       <tr key={i.id}>
-                        <td>{i.name}</td>
-                        <td className="num" style={low ? { color: 'var(--red)', fontWeight: 600 } : {}}>
+                        <td data-label="Name">{i.name}</td>
+                        <td data-label="In stock" className="num" style={low ? { color: 'var(--red)', fontWeight: 600 } : {}}>
                           {num(i.current_qty)} {i.unit_code}
+                          {other && (
+                            <div className="muted" style={{ fontSize: 12, fontWeight: 400 }}>
+                              ≈ {num(other.qty, 1)} {other.unit}
+                            </div>
+                          )}
                         </td>
-                        <td className="num">{num(i.min_qty)}</td>
-                        <td className="num">{money(i.avg_unit_cost, currency)}</td>
+                        <td data-label="Min" className="num">{num(i.min_qty)}</td>
+                        <td data-label="Avg cost" className="num">{money(i.avg_unit_cost, currency)}</td>
                         <td className="right">
                           <div className="btn-row" style={{ justifyContent: 'flex-end' }}>
                             {g.kind === 'packaging' && (
@@ -144,15 +149,24 @@ function ItemModal({ item, onClose, onSaved }) {
     unit_code: item.unit_code || 'pcs',
     min_qty: item.min_qty ?? 0,
   });
+  // Conversion values the user typed; untouched ones are not sent, so general
+  // estimates stay marked as estimates.
+  const [typed, setTyped] = useState({});
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
+  const measures = measuresForUnit(form.unit_code);
 
   async function save() {
     setError(null);
     setBusy(true);
     try {
-      if (isNew) await http.post('/stock-items', form);
-      else await http.patch(`/stock-items/${item.id}`, { name: form.name, kind: form.kind, min_qty: Number(form.min_qty) });
+      const conv = {};
+      for (const m of measures) {
+        const text = typed[m.field];
+        if (text !== undefined && text !== shownMeasure(item, m)) conv[m.field] = storedMeasure(text, m);
+      }
+      if (isNew) await http.post('/stock-items', { ...form, ...conv });
+      else await http.patch(`/stock-items/${item.id}`, { name: form.name, kind: form.kind, min_qty: Number(form.min_qty), ...conv });
       onSaved();
     } catch (e) {
       setError(e.friendlyMessage);
@@ -181,11 +195,30 @@ function ItemModal({ item, onClose, onSaved }) {
         </Field>
         <Field label="Unit">
           <select value={form.unit_code} disabled={!isNew} onChange={(e) => setForm({ ...form, unit_code: e.target.value })}>
-            {UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
+            {UNIT_CODES.map((u) => <option key={u} value={u}>{u}</option>)}
           </select>
         </Field>
         <Field label="Min qty"><input type="number" value={form.min_qty} onChange={(e) => setForm({ ...form, min_qty: e.target.value })} /></Field>
       </div>
+      <div className="inline">
+        {measures.map((m) => (
+          <Field key={m.field} label={m.label}>
+            <input
+              type="number"
+              min="0"
+              step="any"
+              placeholder={isNew ? 'Automatic if known' : 'Not set'}
+              value={typed[m.field] ?? shownMeasure(item, m)}
+              onChange={(e) => setTyped({ ...typed, [m.field]: e.target.value })}
+            />
+          </Field>
+        ))}
+      </div>
+      <p className="muted" style={{ margin: '-4px 2px 12px', fontSize: 12 }}>
+        Optional. Lets you buy in one unit and use another (buy kg, use pcs). Common ingredients get
+        a general estimate; clear a box to go back to it. For your own value, weigh 10 pieces
+        together as bought and divide by 10.
+      </p>
       {isNew ? (
         <div className="muted">New items start at 0 in stock. Record a purchase (or an opening balance) to add quantity.</div>
       ) : (

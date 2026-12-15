@@ -3,7 +3,9 @@ import { useFetch } from '../hooks/useFetch';
 import { http } from '../lib/api';
 import { Spinner, Alert, Empty, Badge, Modal, Field } from '../components/ui';
 import PackagingUsageModal from '../components/PackagingUsageModal';
+import MeasureInput from '../components/MeasureInput';
 import { money, date, num } from '../lib/format';
+import { UNIT_CODES, measureBetween, storedMeasure, shownMeasure, toStockQty } from '../lib/units';
 import { useAuth } from '../context/AuthContext';
 
 // Items are offered grouped by type so it is clear whether you are buying a
@@ -23,8 +25,6 @@ const KIND_OPTIONS = [
   { value: 'drink', label: 'Drink' },
   { value: 'other', label: 'Restaurant tool / other' },
 ];
-
-const UNIT_FALLBACK = ['kg', 'g', 'l', 'ml', 'pcs'];
 
 // Food = ingredients + drinks; non-food = packaging + tools/other. A purchase
 // shows under a tab when it has any spend of that kind (a mixed invoice shows
@@ -100,7 +100,7 @@ export default function Purchases() {
           <Spinner />
         ) : rows.length ? (
           <div className="table-wrap">
-            <table>
+            <table className="stack">
               <thead>
                 <tr>
                   <th>Date</th>
@@ -115,12 +115,12 @@ export default function Purchases() {
               <tbody>
                 {rows.map((p) => (
                   <tr key={p.id} style={{ cursor: 'pointer' }} onClick={() => setDetailId(p.id)}>
-                    <td>{date(p.purchase_date)}</td>
-                    <td className="muted">{p.invoice_no || '—'}</td>
-                    <td className="num">{Number(p.food_total) > 0 ? money(p.food_total, currency) : '—'}</td>
-                    <td className="num">{Number(p.nonfood_total) > 0 ? money(p.nonfood_total, currency) : '—'}</td>
-                    <td className="num">{money(p.total, currency)}</td>
-                    <td>{p.is_posted ? <Badge status="completed" /> : <span className="badge open">draft</span>}</td>
+                    <td data-label="Date">{date(p.purchase_date)}</td>
+                    <td data-label="Invoice" className="muted">{p.invoice_no || '—'}</td>
+                    <td data-label="Food" className="num">{Number(p.food_total) > 0 ? money(p.food_total, currency) : '—'}</td>
+                    <td data-label="Non-food" className="num">{Number(p.nonfood_total) > 0 ? money(p.nonfood_total, currency) : '—'}</td>
+                    <td data-label="Total" className="num">{money(p.total, currency)}</td>
+                    <td data-label="Status">{p.is_posted ? <Badge status="completed" /> : <span className="badge open">draft</span>}</td>
                     <td className="right" onClick={(e) => e.stopPropagation()}>
                       {!p.is_posted && (
                         <button className="btn sm success" disabled={busyId === p.id} onClick={() => post(p.id)}>
@@ -155,16 +155,25 @@ export default function Purchases() {
   );
 }
 
-const EMPTY_LINE = { stock_item_id: '', newName: '', kind: 'ingredient', qty: '', unit_code: 'pcs', unit_price: '' };
+// One price box per line. Pieces are priced each; anything weighed or poured is
+// priced as a whole, because that is what the buyer knows.
+const EMPTY_LINE = { stock_item_id: '', newName: '', kind: 'ingredient', qty: '', unit_code: 'pcs', price: '' };
+
+const pricedEach = (l) => l.unit_code === 'pcs';
+const lineTotal = (l) => (Number(l.price) || 0) * (pricedEach(l) ? Number(l.qty) || 0 : 1);
+const unitPrice = (l) => (pricedEach(l) ? Number(l.price) : Number(l.price) / Number(l.qty));
 
 // Inline, full-width form to register a purchase. Lives on the page (not a
 // modal) so there's room for a clear item-by-item table.
 function PurchaseForm({ currency, onCreated }) {
   const stock = useFetch('/stock-items?limit=300&is_active=true', []);
   const suppliers = useFetch('/suppliers', []);
-  const units = useFetch('/units', []);
   const [head, setHead] = useState({ supplier_id: '', invoice_no: '', purchase_date: '' });
   const [lines, setLines] = useState([{ ...EMPTY_LINE }]);
+  // Piece weights etc. typed while buying: { [stockItemId]: { [field]: text } }.
+  // Kept per item, not per line, because they are a fact about the item.
+  const [typed, setTyped] = useState({});
+  const [openMeasure, setOpenMeasure] = useState(null); // item whose weight is being changed
   const [error, setError] = useState(null);
   const [okMsg, setOkMsg] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -191,10 +200,6 @@ function PurchaseForm({ currency, onCreated }) {
     () => Object.fromEntries((stock.data || []).map((s) => [s.id, s])),
     [stock.data]
   );
-  const unitMap = useMemo(
-    () => Object.fromEntries((units.data || []).map((u) => [u.code, u])),
-    [units.data]
-  );
   // Items to restock (at/below their minimum, most-urgent first) are pulled into
   // a group at the top so they're the first thing you buy; the rest follow,
   // grouped by type.
@@ -218,21 +223,28 @@ function PurchaseForm({ currency, onCreated }) {
       : rest;
   }, [stock.data]);
 
-  const allUnits = useMemo(() => {
-    const codes = (units.data || []).map((u) => u.code);
-    return codes.length ? codes : UNIT_FALLBACK;
-  }, [units.data]);
-
-  function unitsForLine(l) {
-    if (l.stock_item_id === '__new__') return allUnits;
+  // How a line reaches the stock unit. Any unit can be bought: when it is of
+  // another kind than the stock unit (kg vs pcs), `measure` is the link needed.
+  function conversion(l) {
     const si = stockMap[l.stock_item_id];
-    const base = si && unitMap[si.unit_code]?.base_code;
-    if (!base) return allUnits;
-    return (units.data || []).filter((u) => u.base_code === base).map((u) => u.code);
+    if (!si || l.unit_code === si.unit_code) return null;
+    const measure = measureBetween(l.unit_code, si.unit_code);
+    const text = measure && typed[si.id]?.[measure.field];
+    const item = text === undefined || !measure ? si : { ...si, [measure.field]: storedMeasure(text, measure) };
+    return { si, measure, text, stockQty: toStockQty(item, l.qty, l.unit_code) };
+  }
+  function typeMeasure(itemId, field, text) {
+    setTyped((t) => ({ ...t, [itemId]: { ...t[itemId], [field]: text } }));
   }
 
   function setLine(i, patch) {
-    setLines((ls) => ls.map((l, idx) => (idx === i ? { ...l, ...patch } : l)));
+    setLines((ls) => ls.map((l, idx) => {
+      if (idx !== i) return l;
+      const next = { ...l, ...patch };
+      // A total must not silently become a price per piece, or the reverse.
+      if (pricedEach(next) !== pricedEach(l)) next.price = '';
+      return next;
+    }));
   }
   function pickItem(i, value) {
     if (value === '__new__') {
@@ -245,17 +257,32 @@ function PurchaseForm({ currency, onCreated }) {
   const addLine = () => setLines((ls) => [...ls, { ...EMPTY_LINE }]);
   const removeLine = (i) => setLines((ls) => (ls.length === 1 ? ls : ls.filter((_, idx) => idx !== i)));
 
-  const lineTotal = (l) => (Number(l.qty) || 0) * (Number(l.unit_price) || 0);
   const total = lines.reduce((s, l) => s + lineTotal(l), 0);
   const lineValid = (l) => {
     const hasItem = l.stock_item_id === '__new__' ? l.newName.trim() !== '' : l.stock_item_id !== '';
-    return hasItem && Number(l.qty) > 0 && l.unit_price !== '' && Number(l.unit_price) >= 0;
+    const conv = conversion(l);
+    const convertible = !conv || conv.stockQty !== null;
+    return hasItem && convertible && Number(l.qty) > 0 && l.price !== '' && Number(l.price) >= 0;
   };
   const valid = lines.length > 0 && lines.every(lineValid);
 
   function reset() {
     setHead({ supplier_id: '', invoice_no: '', purchase_date: '' });
     setLines([{ ...EMPTY_LINE }]);
+    setTyped({});
+    setOpenMeasure(null);
+  }
+
+  // Save the piece weights typed for the items on this purchase, so the stock
+  // (and every later purchase and recipe) uses them.
+  async function saveMeasures() {
+    const patches = {};
+    for (const l of lines) {
+      const c = conversion(l);
+      if (!c?.measure || c.text === undefined || c.text === shownMeasure(c.si, c.measure)) continue;
+      patches[c.si.id] = { ...patches[c.si.id], [c.measure.field]: storedMeasure(c.text, c.measure) };
+    }
+    for (const [id, patch] of Object.entries(patches)) await http.patch(`/stock-items/${id}`, patch);
   }
 
   async function save(thenPost) {
@@ -263,6 +290,7 @@ function PurchaseForm({ currency, onCreated }) {
     setOkMsg(null);
     setBusy(true);
     try {
+      await saveMeasures();
       const createdByName = new Map();
       const newPackaging = [];
       const resolved = [];
@@ -286,7 +314,7 @@ function PurchaseForm({ currency, onCreated }) {
           stock_item_id: stockItemId,
           qty: Number(l.qty),
           unit_code: l.unit_code,
-          unit_price: Number(l.unit_price),
+          unit_price: unitPrice(l),
         });
       }
 
@@ -312,7 +340,7 @@ function PurchaseForm({ currency, onCreated }) {
     <div className="card">
       <h3 style={{ marginTop: 0 }}>Register a purchase</h3>
       <p className="muted" style={{ marginTop: 0, fontSize: 13 }}>
-        List what you bought, then <strong>Add to stock</strong> to update quantities and average costs.
+        List what you bought and what you paid, then <strong>Add to stock</strong> to update quantities and average costs.
       </p>
 
       <Alert>{error}</Alert>
@@ -381,20 +409,23 @@ function PurchaseForm({ currency, onCreated }) {
                   <th style={{ minWidth: 240 }}>Item</th>
                   <th className="num" style={{ width: 110 }}>Quantity</th>
                   <th style={{ width: 90 }}>Unit</th>
-                  <th className="num" style={{ width: 130 }}>Price / unit</th>
-                  <th className="num" style={{ width: 120 }}>Line total</th>
+                  <th style={{ width: 190 }}>Price</th>
                   <th style={{ width: 40 }}></th>
                 </tr>
               </thead>
               <tbody>
                 {lines.map((l, i) => {
                   const isNew = l.stock_item_id === '__new__';
-                  const si = stockMap[l.stock_item_id];
-                  const differs = si && l.unit_code !== si.unit_code;
+                  const conv = conversion(l);
+                  // Known conversions stay in the background; only ask when there
+                  // is no value yet or the user wants to change it.
+                  const askMeasure = conv?.measure &&
+                    (openMeasure === conv.si.id || conv.text !== undefined || !shownMeasure(conv.si, conv.measure));
+                  const each = pricedEach(l);
                   const lt = lineTotal(l);
                   return (
                     <tr key={i}>
-                      <td>
+                      <td data-label="Item">
                         {isNew ? (
                           <div className="pf-newitem">
                             <input
@@ -429,28 +460,52 @@ function PurchaseForm({ currency, onCreated }) {
                             <button type="button" className="btn sm" onClick={() => pickItem(i, '__new__')}>+ New</button>
                           </div>
                         )}
-                        {(differs || (isNew && l.kind === 'packaging')) && (
+                        {isNew && l.kind === 'packaging' && (
                           <div className="muted" style={{ fontSize: 11, marginTop: 4 }}>
-                            {isNew && l.kind === 'packaging'
-                              ? "New packaging — you'll choose which dishes use it next"
-                              : `Stored in ${si.unit_code} — converted automatically`}
+                            New packaging — you'll choose which dishes use it next
+                          </div>
+                        )}
+                        {askMeasure && (
+                          <MeasureInput
+                            item={conv.si}
+                            measure={conv.measure}
+                            value={conv.text}
+                            onChange={(v) => typeMeasure(conv.si.id, conv.measure.field, v)}
+                          />
+                        )}
+                        {conv?.measure && conv.stockQty > 0 && (
+                          <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>
+                            Adds ≈ {num(conv.stockQty, 1)} {conv.si.unit_code} to stock
+                            {!askMeasure && (
+                              <>
+                                {' '}({conv.measure.one} ≈ {shownMeasure(conv.si, conv.measure)} {conv.measure.unit}){' '}
+                                <button type="button" className="link-btn" style={{ padding: 0, margin: 0, fontSize: 12 }}
+                                  onClick={() => setOpenMeasure(conv.si.id)}>
+                                  change
+                                </button>
+                              </>
+                            )}
                           </div>
                         )}
                       </td>
-                      <td className="num">
+                      <td data-label="Quantity" className="num">
                         <input type="number" min="0" step="0.001" placeholder="0" value={l.qty}
                           onChange={(e) => setLine(i, { qty: e.target.value })} />
                       </td>
-                      <td>
+                      <td data-label="Unit">
                         <select value={l.unit_code} onChange={(e) => setLine(i, { unit_code: e.target.value })}>
-                          {unitsForLine(l).map((u) => <option key={u} value={u}>{u}</option>)}
+                          {UNIT_CODES.map((u) => <option key={u} value={u}>{u}</option>)}
                         </select>
                       </td>
-                      <td className="num">
-                        <input type="number" min="0" step="0.01" placeholder="0.00" value={l.unit_price}
-                          onChange={(e) => setLine(i, { unit_price: e.target.value })} />
+                      <td data-label="Price">
+                        <input type="number" min="0" step="any" aria-label={each ? 'Price for 1 piece' : 'Total paid'}
+                          placeholder={each ? 'Price for 1 piece' : 'Total paid'} value={l.price}
+                          onChange={(e) => setLine(i, { price: e.target.value })} />
+                        <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>
+                          {each ? 'for 1 piece' : 'total paid'}
+                          {each && lt > 0 && ` · total ${money(lt, currency)}`}
+                        </div>
                       </td>
-                      <td className="num">{lt > 0 ? money(lt, currency) : '—'}</td>
                       <td className="right">
                         <button className="pline-x" onClick={() => removeLine(i)} disabled={lines.length === 1}
                           title="Remove item" aria-label="Remove item">✕</button>
@@ -520,7 +575,7 @@ function PurchaseDetailModal({ id, currency, onClose }) {
                     <tr key={l.id}>
                       <td>{l.stock_item_name}</td>
                       <td className="num">{num(l.qty)} {l.unit_code}</td>
-                      <td className="num">{money(l.unit_price, currency)}</td>
+                      <td className="num">{money(l.unit_price, currency)} / {l.unit_code}</td>
                       <td className="num">{money(l.line_total, currency)}</td>
                     </tr>
                   ))}

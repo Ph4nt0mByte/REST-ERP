@@ -50,7 +50,7 @@ export default function Reports() {
         <h3>Daily summary</h3>
         {summary.loading ? <Spinner /> : summary.error ? <Alert>{summary.error}</Alert> : summary.data?.length ? (
           <div className="table-wrap">
-          <table>
+          <table className="stack">
             <thead>
               <tr>
                 <th>Date</th>
@@ -65,13 +65,13 @@ export default function Reports() {
             <tbody>
               {summary.data.map((r) => (
                 <tr key={r.business_date}>
-                  <td>{date(r.business_date)}</td>
-                  <td className="num">{r.orders_count}</td>
-                  <td className="num">{money(r.sales, currency)}</td>
-                  <td className="num">{money(r.food_cost, currency)}</td>
-                  <td className="num">{money(r.packaging_cost, currency)}</td>
-                  <td className="num">{money(r.other_expenses, currency)}</td>
-                  <td className="num" style={{ fontWeight: 600 }}>{money(r.estimated_profit, currency)}</td>
+                  <td data-label="Date">{date(r.business_date)}</td>
+                  <td data-label="Orders" className="num">{r.orders_count}</td>
+                  <td data-label="Sales" className="num">{money(r.sales, currency)}</td>
+                  <td data-label="Food cost" className="num">{money(r.food_cost, currency)}</td>
+                  <td data-label="Packaging" className="num">{money(r.packaging_cost, currency)}</td>
+                  <td data-label="Expenses" className="num">{money(r.other_expenses, currency)}</td>
+                  <td data-label="Est. profit" className="num" style={{ fontWeight: 600 }}>{money(r.estimated_profit, currency)}</td>
                 </tr>
               ))}
             </tbody>
