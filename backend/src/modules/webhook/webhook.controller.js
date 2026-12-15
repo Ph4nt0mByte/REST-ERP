@@ -84,16 +84,26 @@ exports.handleWebhook = asyncHandler(async (req, res) => {
       // Path to deploy script (assuming it's in the project root)
       const deployScript = path.resolve(__dirname, '../../../..', 'deploy.sh');
 
-      // Execute deploy script asynchronously
-      exec(`bash ${deployScript}`, (error, stdout, stderr) => {
+      console.log(`[Webhook] Deploy script path: ${deployScript}`);
+      console.log(`[Webhook] Current user: ${process.env.USER}`);
+      console.log(`[Webhook] Current working directory: ${process.cwd()}`);
+
+      // Execute deploy script asynchronously with proper error handling
+      exec(`bash ${deployScript} 2>&1`, { 
+        cwd: path.resolve(__dirname, '../../../..'),
+        env: process.env 
+      }, (error, stdout, stderr) => {
         if (error) {
           console.error(`[Webhook] Deployment error: ${error.message}`);
+          console.error(`[Webhook] Exit code: ${error.code}`);
           console.error(`[Webhook] stderr: ${stderr}`);
+          console.error(`[Webhook] stdout: ${stdout}`);
           return;
         }
-        console.log(`[Webhook] Deployment output: ${stdout}`);
+        console.log(`[Webhook] Deployment completed successfully!`);
+        console.log(`[Webhook] Deployment output:\n${stdout}`);
         if (stderr) {
-          console.error(`[Webhook] Deployment stderr: ${stderr}`);
+          console.log(`[Webhook] Deployment stderr:\n${stderr}`);
         }
       });
 
